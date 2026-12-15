@@ -128,7 +128,7 @@ export class MixbookClient {
   }
 
   /** A large list that rarely changes, kept for six hours. */
-  cached<T>(name: 'books' | 'themes'): Promise<T> {
+  cached<T>(name: 'products' | 'themes'): Promise<T> {
     const held = this.catalog.get(name);
     if (held && Date.now() - held.at < CATALOG_TTL_MS) return held.data as Promise<T>;
     const data = this.query<T>(name);
@@ -181,7 +181,7 @@ export class MixbookClient {
     return { id, name: String(photo[1]), width: Number(photo[2]), height: Number(photo[3]) };
   }
 
-  /** A picture Mixbook rendered. */
+  /** A picture Mixbook holds. */
   async image(url: string): Promise<Uint8Array> {
     assertAllowedUrl(url, { allowHosts: [MEDIA_HOST], requireHttps: true });
     const res = await fetchBounded(url, { redirect: 'error' }, { read: 'bytes', maxBytes: MAX_IMAGE_BYTES, service: 'Mixbook' });

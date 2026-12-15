@@ -39,8 +39,8 @@ export interface FlowWord {
   h: number;
   a: number;
   d: number;
-  o: number;
-  l: number;
+  o?: number;
+  l?: number;
 }
 
 export interface TextDocument {
@@ -77,20 +77,51 @@ export function readText(doc: string): string {
     .join('\n');
 }
 
+/** The parts of a style that a tag sets. */
+function readAttributes(tag: string): Partial<TextStyle> {
+  const attr = (name: string): string | undefined => new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1];
+  const [family, weight, slant, size, color, lineHeight] = ['font-family', 'font-weight', 'font-style', 'font-size', 'color', 'line-height'].map(attr);
+  return {
+    ...(family ? { family: decode(family) } : {}),
+    ...(weight ? { weight: Number(weight) } : {}),
+    ...(slant ? { italic: slant === 'italic' } : {}),
+    ...(size ? { size: Number(size) } : {}),
+    ...(color ? { color } : {}),
+    ...(lineHeight ? { lineHeight: Number(lineHeight) } : {}),
+  };
+}
+
 /** How a saved text looks, from its first styled run. */
 export function readStyle(doc: string): TextStyle {
   const first = paragraphs(doc).find((p) => p[2]!.includes('<s ')) ?? paragraphs(doc)[0];
-  if (!first) return DEFAULT_STYLE;
-  const attr = (name: string): string | undefined => new RegExp(`<s [^>]*\\b${name}="([^"]*)"`).exec(first[2]!)?.[1];
-  return {
-    family: decode(attr('font-family') ?? DEFAULT_STYLE.family),
-    weight: Number(attr('font-weight') ?? DEFAULT_STYLE.weight),
-    italic: attr('font-style') === 'italic',
-    size: Number(attr('font-size') ?? DEFAULT_STYLE.size),
-    color: attr('color') ?? DEFAULT_STYLE.color,
-    lineHeight: Number(attr('line-height') ?? DEFAULT_STYLE.lineHeight),
-    align: first[1] as Align,
+  return first ? { ...DEFAULT_STYLE, ...readAttributes(/<s [^>]*>/.exec(first[2]!)?.[0] ?? ''), align: first[1] as Align } : DEFAULT_STYLE;
+}
+
+/** Every placed word of a saved text, with how it looks. */
+export function styledWords({ doc, flow }: TextDocument): Array<{ word: string; style: TextStyle; x: number; y: number }> {
+  const base = readStyle(doc);
+  const open: Array<Partial<TextStyle>> = [];
+  const runs: Array<{ text: string; style: TextStyle }> = [];
+  for (const [, close, attributes, text] of doc.matchAll(/<(\/?)\w+([^>]*)>|([^<]+)/g)) {
+    if (text !== undefined) runs.push({ text: decode(text), style: Object.assign({}, base, ...open) as TextStyle });
+    else if (close) open.pop();
+    else open.push(readAttributes(attributes!));
+  }
+  const all = runs.map((r) => r.text).join('');
+  const styleAt = (offset: number): TextStyle => {
+    for (const { text, style } of runs) {
+      if (offset < text.length) return style;
+      offset -= text.length;
+    }
+    return base;
   };
+  // Old texts do not say which characters a word is; their words are in order.
+  const inOrder = [...all.matchAll(/\S+/g)];
+  return flow.flatMap((w, i) => {
+    const offset = w.o ?? inOrder[i]?.index;
+    if (offset === undefined) return [];
+    return [{ word: all.slice(offset, offset + (w.l ?? inOrder[i]![0].length)), style: styleAt(offset), x: w.x, y: w.y }];
+  });
 }
 
 /** The character swaps Mixbook's editor makes on typed text, so that both save the same thing. */

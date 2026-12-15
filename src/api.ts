@@ -33,10 +33,11 @@ export type RestName = keyof typeof REST;
 export const endpoint = (name: RestName): Endpoint => REST[name];
 
 const PROJECT = 'id name coverUrl baseType createdAt modifiedAt isArchived isOrdered projectPhotosCount intendedProduct { id }';
+const SOLD = 'id isAvailable isOutOfStock basePriceCents productGroupId size { width height }';
 
 export const GRAPHQL = {
-  books: `query ProductsQuery { products { books { id isAvailable isOutOfStock bookType basePriceCents basePricePageCount extraPagePriceCents minPageCount maxPageCount productGroupId cover { name } size { width height } paperType { marketingName } } } }`,
-  themes: `query Themes { themes { id name templates { id pageCount frontCoverUrl bestSellersRank tagGroupIds productGroupId photoCount } } tagGroups { books { id name } } }`,
+  products: `query ProductsQuery { products { books { ${SOLD} basePricePageCount extraPagePriceCents minPageCount maxPageCount cover { name } paperType { marketingName } } calendars { ${SOLD} descriptiveName } cards { ${SOLD} pricing { tiers { quantity unitPriceCents } } trimType { name } paperType { marketingName } foilType { name } foldOrientation isMagnet } canvasPrints { ${SOLD} descriptiveName } metalPrints { ${SOLD} descriptiveName } acrylicPrints { ${SOLD} descriptiveName } posterPrints { ${SOLD} descriptiveName } labels { ${SOLD} descriptiveName } } }`,
+  themes: `query Themes { themes { id name templates { id pageCount frontCoverUrl bestSellersRank tagGroupIds productGroupId photoCount } } tagGroups { books { id name } calendars { id name } cards { id name } } }`,
   projects: `query ProjectsListQuery($filter: ProjectFilter!, $order: ProjectOrder!) { myProjects(filter: $filter, order: $order) { ${PROJECT} } }`,
   project: `query ProjectQuery($id: ID!) { project(id: $id) { ${PROJECT} } }`,
   photos: `query MyPhotosQuery($offset: Int!, $limit: Int!) { myPhotos(input: { offset: $offset, limit: $limit }) { id name createdAt takenAt urls { small } } }`,

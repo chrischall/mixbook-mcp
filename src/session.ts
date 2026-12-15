@@ -18,6 +18,10 @@ const SIGN_IN_HINT =
   'Sign in at mixbook.com with "Remember me" ticked, in a browser that has the ContextMint Bridge extension, then reload that page ' +
   'while this runs. Or set MIXBOOK_SESSION to "remember_me=...; session_version=..." from that browser.';
 
+const PAIR_HINT =
+  'Open the ContextMint Bridge popup in the browser and approve mixbook-mcp. Every new try shows a new code, so approve first and then ' +
+  'try once more, with a mixbook.com tab open and signed in with "Remember me".';
+
 export class NoCredentialError extends McpToolError {
   constructor(message: string, hint = SIGN_IN_HINT) {
     super(`mixbook-mcp: ${message}`, { kind: 'no_credential', hint });
@@ -72,7 +76,8 @@ export async function captureFromBrowser(): Promise<Credential> {
     });
     cookies = captured.capturedHeaders.cookie;
   } catch (err) {
-    throw new NoCredentialError(`could not read the Mixbook sign-in from the browser (${messageOf(err)}).`);
+    const said = messageOf(err);
+    throw new NoCredentialError(`could not read the Mixbook sign-in from the browser (${said}).`, /pairing not yet approved/.test(said) ? PAIR_HINT : SIGN_IN_HINT);
   }
   const pair = readPair(cookies ?? '');
   if (!pair) throw new NoCredentialError('the browser is not signed in to Mixbook with "Remember me".');

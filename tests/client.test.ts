@@ -83,13 +83,13 @@ describe('requests', () => {
   it('keeps a large list for six hours, but not a failure', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     fake.on('ProductsQuery', () => json({}, 500));
-    await expect(client.cached('books')).rejects.toThrow();
+    await expect(client.cached('products')).rejects.toThrow();
     fake.override = undefined;
-    await client.cached('books');
-    await client.cached('books');
+    await client.cached('products');
+    await client.cached('products');
     expect(fake.to('ProductsQuery')).toHaveLength(2);
     vi.setSystemTime(Date.now() + 7 * 60 * 60 * 1000);
-    await client.cached('books');
+    await client.cached('products');
     expect(fake.to('ProductsQuery')).toHaveLength(3);
   });
 

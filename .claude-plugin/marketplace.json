@@ -13,7 +13,7 @@
       "name": "mixbook",
       "displayName": "Mixbook",
       "source": "./",
-      "description": "Mixbook for Claude — make photo books and fill the cart on your own account (never checkout) via MCP",
+      "description": "Mixbook for Claude — make photo books, calendars, cards and prints and fill the cart on your own account (never checkout) via MCP",
       "version": "0.1.0",
       "author": {
         "name": "Chris Hall"

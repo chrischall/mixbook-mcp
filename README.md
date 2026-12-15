@@ -1,16 +1,16 @@
 # mixbook-mcp
 
-An **unofficial** [Mixbook](https://www.mixbook.com) MCP server for Claude. It finds a design, uploads your photos, makes a photo book, edits its texts and photos, and puts it in the cart with the real price, on **your own account**.
+An **unofficial** [Mixbook](https://www.mixbook.com) MCP server for Claude. It finds a design, uploads your photos, makes a photo book, calendar, card, label or wall print, shows you its pages, edits its texts and photos, and puts it in the cart with the real price, on **your own account**.
 
 > **Developed and maintained by AI (Claude Code).** Use at your own discretion.
 
 ## Scope & safety
 
 - **It never checks out.** It stops at a filled cart. Payment, checkout and ordering requests are not in the server, and a test fails if one is added.
-- **Photo books only.** Other products are listed as projects but cannot be made or put in the cart.
 - **It cannot delete a project.** It archives one, and can bring it back. Deleting photos is permanent and asks first.
-- **Only the front cover can be shown.** Mixbook does not draw the other pages for anyone but its own editor, so look through the book on mixbook.com before you order it.
+- **The page pictures are drawn here**, by the rules of Mixbook's own editor, because Mixbook only has a picture of the front cover. They matched Mixbook's pictures wherever there was one to compare. Photos and events inside a calendar's day cells, maps, tints and Mixbook's logo are left out, and the tool says so. Look through the project on mixbook.com before you order it.
 - **Nothing made here has been printed yet.** The page layout matches what Mixbook's own editor saves, but no test order was placed.
+- **Putting a card in the cart makes Mixbook add a blank envelope project** to the account.
 
 ## Sign-in
 
@@ -41,24 +41,26 @@ Everything is optional.
 | Tool | What it does |
 | --- | --- |
 | `mixbook_healthcheck` | Check that the sign-in works. |
-| `mixbook_list_books` | List the photo books Mixbook sells: size, cover, paper, page limits and price. |
-| `mixbook_search_themes` | Find photo book designs by name and category, best sellers first, with pictures of the covers. |
+| `mixbook_list_products` | List the photo books, calendars, cards, labels and wall prints Mixbook sells, with prices. |
+| `mixbook_search_themes` | Find designs for a product by name and category, best sellers first, with pictures of the covers. |
 | `mixbook_list_photos` | List the photos on the account. |
 | `mixbook_upload_photos` | Upload photos to the account (confirm-gated). |
 | `mixbook_delete_photos` | Delete photos from the account, permanently (confirm-gated). |
 | `mixbook_upload_slots` | Hosted connector: get a signed URL to upload a photo to. |
 | `mixbook_list_projects` | List the books and other projects on the account. |
 | `mixbook_get_project` | Show a project: its front cover, and the texts and photo slots of every page. |
-| `mixbook_create_book` | Start a photo book from a product and a design, with your photos laid out in it. |
+| `mixbook_show_pages` | Show pictures of any pages of a project. |
+| `mixbook_create_project` | Start a book, calendar, card, label or wall print from a product and a design, with your photos in it. |
 | `mixbook_add_photos` | Add photos to a project, without placing them. |
 | `mixbook_autofill` | Have Mixbook lay out the photos of a book that has none on its pages yet (confirm-gated). |
+| `mixbook_place_photos` | Put the photos that are on no page yet into the empty slots, or on new pages of a book. |
 | `mixbook_set_text` | Change one text in a project, such as the title on the cover. |
 | `mixbook_set_photo` | Put a photo in one slot, centered and cropped to fill it. |
 | `mixbook_rename_project` | Rename a project. |
 | `mixbook_archive_project` | Put a project away in the archive. |
 | `mixbook_restore_project` | Bring a project back from the archive. |
 | `mixbook_get_cart` | Show the cart: items, coupon, shipping choices with arrival dates, tax and total. |
-| `mixbook_add_to_cart` | Put a book in the cart or change its quantity, and show the total (confirm-gated; never orders). |
+| `mixbook_add_to_cart` | Put a project in the cart or change its quantity, and show the total (confirm-gated; never orders). |
 | `mixbook_remove_from_cart` | Take an item out of the cart (confirm-gated). |
 | `mixbook_set_shipping_method` | Choose a shipping method for the cart. |
 | `mixbook_apply_coupon` | Use a coupon code on the cart. |
@@ -76,4 +78,4 @@ npm run test:coverage   # typecheck and tests, 100% coverage
 
 ## License
 
-MIT
+MIT. `dist/bundle.js` includes [resvg-wasm](https://github.com/thx/resvg-js) (MPL-2.0), which draws the page pictures.
