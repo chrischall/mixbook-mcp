@@ -1,0 +1,21 @@
+{
+  "name": "mixbook",
+  "displayName": "Mixbook",
+  "version": "0.1.0",
+  "description": "Mixbook for Claude — make photo books and fill the cart on your own account (never checkout) via MCP",
+  "author": {
+    "name": "Chris Hall"
+  },
+  "homepage": "https://github.com/chrischall/mixbook-mcp",
+  "repository": "https://github.com/chrischall/mixbook-mcp",
+  "license": "MIT",
+  "keywords": [
+    "mixbook",
+    "photo books",
+    "photos",
+    "printing",
+    "mcp"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

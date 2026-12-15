@@ -1,0 +1,65 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.chrischall/mixbook-mcp",
+  "description": "Mixbook for Claude — make photo books and fill the cart on your own account (never checkout)",
+  "repository": {
+    "url": "https://github.com/chrischall/mixbook-mcp",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "mixbook-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "MIXBOOK_SESSION",
+          "description": "The two sign-in cookies from mixbook.com, as \"remember_me=...; session_version=...\". A live credential. Leave it empty to read them once from your signed-in browser through the ContextMint Bridge extension.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "MIXBOOK_DISABLE_BRIDGE",
+          "description": "Set to true to use only MIXBOOK_SESSION or the saved sign-in, and never ask the browser.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "FETCHPROXY_WS_PORT",
+          "description": "Port of the ContextMint Bridge (default 37149).",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "MIXBOOK_SESSION_CACHE",
+          "description": "Set to false to stop keeping the sign-in on disk (default true). Off, every restart asks the browser again.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "MIXBOOK_SESSION_FILE",
+          "description": "Where the sign-in is kept (default ~/.mixbook-mcp/session.json, under $MCP_DATA_DIR when that is set).",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "MIXBOOK_UPLOAD_DIR",
+          "description": "The only folder photos are uploaded from on a local install (default ~/Downloads/mixbook-mcp).",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "MIXBOOK_REQUEST_TIMEOUT_MS",
+          "description": "Timeout of an ordinary request in milliseconds (default 30000). Slow ones, such as uploads, have their own.",
+          "isRequired": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

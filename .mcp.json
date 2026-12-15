@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "mixbook": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mixbook-mcp"
+      ],
+      "env": {
+        "MIXBOOK_SESSION": "${MIXBOOK_SESSION}",
+        "MIXBOOK_DISABLE_BRIDGE": "${MIXBOOK_DISABLE_BRIDGE}",
+        "FETCHPROXY_WS_PORT": "${FETCHPROXY_WS_PORT}",
+        "MIXBOOK_SESSION_CACHE": "${MIXBOOK_SESSION_CACHE}",
+        "MIXBOOK_SESSION_FILE": "${MIXBOOK_SESSION_FILE}",
+        "MIXBOOK_UPLOAD_DIR": "${MIXBOOK_UPLOAD_DIR}",
+        "MIXBOOK_REQUEST_TIMEOUT_MS": "${MIXBOOK_REQUEST_TIMEOUT_MS}"
+      }
+    }
+  }
+}

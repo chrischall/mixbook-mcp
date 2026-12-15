@@ -1,0 +1,196 @@
+{
+  "$schema": "https://raw.githubusercontent.com/anthropics/dxt/main/dist/mcpb-manifest.schema.json",
+  "manifest_version": "0.3",
+  "name": "mixbook-mcp",
+  "display_name": "Mixbook",
+  "version": "0.1.0",
+  "description": "Make Mixbook photo books and fill the cart on your own account. It never checks out",
+  "author": {
+    "name": "Chris Hall",
+    "email": "chris.c.hall@gmail.com",
+    "url": "https://github.com/chrischall"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chrischall/mixbook-mcp"
+  },
+  "homepage": "https://github.com/chrischall/mixbook-mcp",
+  "support": "https://github.com/chrischall/mixbook-mcp/issues",
+  "license": "MIT",
+  "keywords": [
+    "mixbook",
+    "photo books",
+    "photos",
+    "printing"
+  ],
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=22.5.0"
+    }
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "dist/bundle.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/dist/bundle.js"
+      ],
+      "env": {
+        "MIXBOOK_SESSION": "${user_config.mixbook_session}",
+        "MIXBOOK_DISABLE_BRIDGE": "${user_config.mixbook_disable_bridge}",
+        "FETCHPROXY_WS_PORT": "${user_config.fetchproxy_ws_port}",
+        "MIXBOOK_SESSION_CACHE": "${user_config.mixbook_session_cache}",
+        "MIXBOOK_SESSION_FILE": "${user_config.mixbook_session_file}",
+        "MIXBOOK_UPLOAD_DIR": "${user_config.mixbook_upload_dir}",
+        "MIXBOOK_REQUEST_TIMEOUT_MS": "${user_config.mixbook_request_timeout_ms}"
+      }
+    }
+  },
+  "user_config": {
+    "mixbook_session": {
+      "type": "string",
+      "title": "Mixbook sign-in (optional)",
+      "description": "The two sign-in cookies from mixbook.com, as \"remember_me=...; session_version=...\". A live credential. Leave it empty to read them once from your signed-in browser through the ContextMint Bridge extension.",
+      "required": false,
+      "sensitive": true
+    },
+    "mixbook_disable_bridge": {
+      "type": "boolean",
+      "title": "Never use the browser",
+      "description": "Set to true to use only MIXBOOK_SESSION or the saved sign-in, and never ask the browser.",
+      "required": false,
+      "default": false
+    },
+    "fetchproxy_ws_port": {
+      "type": "string",
+      "title": "Bridge port (optional)",
+      "description": "Port of the ContextMint Bridge (default 37149).",
+      "required": false
+    },
+    "mixbook_session_cache": {
+      "type": "boolean",
+      "title": "Keep the sign-in between runs",
+      "description": "Set to false to stop keeping the sign-in on disk (default true). Off, every restart asks the browser again.",
+      "required": false,
+      "default": true
+    },
+    "mixbook_session_file": {
+      "type": "string",
+      "title": "Sign-in file (optional)",
+      "description": "Where the sign-in is kept (default ~/.mixbook-mcp/session.json, under $MCP_DATA_DIR when that is set).",
+      "required": false
+    },
+    "mixbook_upload_dir": {
+      "type": "string",
+      "title": "Photo folder (optional)",
+      "description": "The only folder photos are uploaded from on a local install (default ~/Downloads/mixbook-mcp).",
+      "required": false
+    },
+    "mixbook_request_timeout_ms": {
+      "type": "string",
+      "title": "Request timeout (ms)",
+      "description": "Timeout of an ordinary request in milliseconds (default 30000). Slow ones, such as uploads, have their own.",
+      "required": false
+    }
+  },
+  "tools": [
+    {
+      "name": "mixbook_healthcheck",
+      "description": "Check that the sign-in works"
+    },
+    {
+      "name": "mixbook_list_books",
+      "description": "List the photo books Mixbook sells: size, cover, paper, page limits and price"
+    },
+    {
+      "name": "mixbook_search_themes",
+      "description": "Find photo book designs by name and category, best sellers first, with pictures of the covers"
+    },
+    {
+      "name": "mixbook_list_photos",
+      "description": "List the photos on the account"
+    },
+    {
+      "name": "mixbook_upload_photos",
+      "description": "Upload photos to the account (confirm-gated)"
+    },
+    {
+      "name": "mixbook_delete_photos",
+      "description": "Delete photos from the account, permanently (confirm-gated)"
+    },
+    {
+      "name": "mixbook_upload_slots",
+      "description": "Hosted connector: get a signed URL to upload a photo to"
+    },
+    {
+      "name": "mixbook_list_projects",
+      "description": "List the books and other projects on the account"
+    },
+    {
+      "name": "mixbook_get_project",
+      "description": "Show a project: its front cover, and the texts and photo slots of every page"
+    },
+    {
+      "name": "mixbook_create_book",
+      "description": "Start a photo book from a product and a design, with your photos laid out in it"
+    },
+    {
+      "name": "mixbook_add_photos",
+      "description": "Add photos to a project, without placing them"
+    },
+    {
+      "name": "mixbook_autofill",
+      "description": "Have Mixbook lay out the photos of a book that has none on its pages yet (confirm-gated)"
+    },
+    {
+      "name": "mixbook_set_text",
+      "description": "Change one text in a project, such as the title on the cover"
+    },
+    {
+      "name": "mixbook_set_photo",
+      "description": "Put a photo in one slot, centered and cropped to fill it"
+    },
+    {
+      "name": "mixbook_rename_project",
+      "description": "Rename a project"
+    },
+    {
+      "name": "mixbook_archive_project",
+      "description": "Put a project away in the archive"
+    },
+    {
+      "name": "mixbook_restore_project",
+      "description": "Bring a project back from the archive"
+    },
+    {
+      "name": "mixbook_get_cart",
+      "description": "Show the cart: items, coupon, shipping choices with arrival dates, tax and total"
+    },
+    {
+      "name": "mixbook_add_to_cart",
+      "description": "Put a book in the cart or change its quantity, and show the total (confirm-gated; never orders)"
+    },
+    {
+      "name": "mixbook_remove_from_cart",
+      "description": "Take an item out of the cart (confirm-gated)"
+    },
+    {
+      "name": "mixbook_set_shipping_method",
+      "description": "Choose a shipping method for the cart"
+    },
+    {
+      "name": "mixbook_apply_coupon",
+      "description": "Use a coupon code on the cart"
+    },
+    {
+      "name": "mixbook_list_orders",
+      "description": "List the orders on the account"
+    }
+  ]
+}

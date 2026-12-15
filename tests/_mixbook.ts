@@ -1,0 +1,213 @@
+// A stand-in for Mixbook at the network level. Shapes and rules were captured live on 2026-12-15; every value is invented.
+import { vi } from 'vitest';
+import { createTestHarness, type TestHarness } from '@chrischall/mcp-utils/test';
+import type { Item, Page, Project } from '../src/book.js';
+import { MixbookClient } from '../src/client.js';
+import { registerCartTools } from '../src/tools/cart.js';
+import { registerCatalogTools } from '../src/tools/catalog.js';
+import { registerHealthcheckTools } from '../src/tools/healthcheck.js';
+import { registerOrderTools } from '../src/tools/orders.js';
+import { registerPhotoTools } from '../src/tools/photos.js';
+import { registerProjectTools } from '../src/tools/projects.js';
+import { writeDoc, type TextStyle } from '../src/text.js';
+
+export const PAIR = 'remember_me=fake-remember; session_version=fake-version';
+export const SECRETS = ['fake-remember', 'fake-version', 'fake-csrf', 'fake-oauth', 'fake-secret'];
+export const STYLE: TextStyle = { family: 'Futura', weight: 400, italic: false, size: 18, color: '#000000', lineHeight: 1.2, align: 'left' };
+
+export const json = (data: unknown, status = 200): Response => new Response(JSON.stringify(data), { status });
+const ok = (data: unknown): Response => json({ data });
+
+export const textItem = (id: number, text: string, over: Partial<Item> = {}): Item => ({
+  id, client_id: `t${id}`, type: 'page_text_item', rel_x: 0, rel_y: 0, rel_width: 0.5, rel_height: 0.1,
+  text_document: { doc: writeDoc(text, STYLE), flow: [] }, ...over,
+});
+export const photoItem = (id: number, photo: number | null, over: Partial<Item> = {}): Item => ({
+  id, client_id: `p${id}`, type: 'page_photo_item', rel_x: 0, rel_y: 0, rel_width: 0.6, rel_height: 0.4, photo: photo === null ? null : { id: photo }, ...over,
+});
+
+const page = (position: number, items: Item[]): Page => ({
+  id: 500 + position, position, background: { id: 900 + position, client_id: `b${position}`, background: { id: 70 } }, content_items: items,
+});
+
+export function makeProject(over: Partial<Project> = {}): Project {
+  return {
+    id: 11, name: 'Summer', modified_at: '2026-12-15T10:00:00-08:00', creator: { id: 1 },
+    template: { id: 300, name: 'Sunny' }, intended_product: { id: 67, descriptive_name: 'Matte Hardcover' },
+    photos: [{ id: 21, width: 2400, height: 1600 }], stickers: [{ id: 80 }], backgrounds: [{ id: 70 }], hidden_sticker_ids: [], hidden_background_ids: [],
+    pages: [
+      page(-3, [textItem(101, '')]),
+      page(2, [{ id: 105, client_id: 's', type: 'page_sticker_item', rel_x: 0, rel_y: 0, rel_width: 1, rel_height: 1 }]),
+      page(1, [photoItem(104, null)]),
+      page(-1, [textItem(102, 'Year in\nReview'), photoItem(103, null)]),
+      page(-2, []),
+      ...Array.from({ length: 18 }, (_, i) => page(i + 3, [])),
+    ],
+    ...over,
+  };
+}
+
+const book = (id: string, width: number, height: number, group: string, over: object = {}) => ({
+  id, isAvailable: true, isOutOfStock: false, bookType: 'HARDCOVER', basePriceCents: 4299, basePricePageCount: 20, extraPagePriceCents: 179,
+  minPageCount: 9, maxPageCount: 400, productGroupId: group, cover: { name: 'Matte Hardcover' }, size: { width, height }, paperType: { marketingName: 'Semi-Gloss' }, ...over,
+});
+const template = (id: string, rank: number, group: string, tags: string[]) => ({
+  id, pageCount: 20, photoCount: 8, frontCoverUrl: `https://media.mixbook.com/${id}.jpg`, bestSellersRank: rank, tagGroupIds: tags, productGroupId: group,
+});
+
+export interface Call { method: string; path: string; query: Record<string, string>; body: any; cookie: string; headers: Record<string, string> }
+type Override = (call: Call) => Response | Promise<Response> | undefined;
+
+export class FakeMixbook {
+  calls: Call[] = [];
+  projects = new Map<number, Project>([[11, makeProject()]]);
+  archived = new Set<number>();
+  photos = [21, 22];
+  cart: { project: number; product: number; quantity: number; id: number } | null = null;
+  coupon: string | null = 'WELCOME';
+  shipping = 1;
+  orders: object[] = [];
+  /** Answers instead of the fake when it returns something. */
+  override: Override | undefined;
+  /** Change one kind of answer until the test ends. */
+  on(match: string, answer: Override): void {
+    const before = this.override;
+    this.override = (c) => ((c.body?.query ?? c.path) as string).includes(match) ? (answer(c) ?? before?.(c)) : before?.(c);
+  }
+  to = (match: string): Call[] => this.calls.filter((c) => ((c.body?.query ?? c.path) as string).includes(match));
+
+  install(): this {
+    vi.stubGlobal('fetch', async (address: string, init: RequestInit = {}) => {
+      const url = new URL(address);
+      const body = init.body instanceof FormData ? Object.fromEntries(init.body) : init.body ? JSON.parse(init.body as string) : undefined;
+      const headers = (init.headers ?? {}) as Record<string, string>;
+      const call: Call = { method: init.method ?? 'GET', path: url.pathname, query: Object.fromEntries(url.searchParams), body, cookie: headers.cookie ?? '', headers };
+      this.calls.push(call);
+      const special = await this.override?.(call);
+      if (special) return special;
+      if (url.hostname === 'media.mixbook.com') return new Response(new Uint8Array(url.pathname.endsWith('.png') ? [0x89, 0x50] : [0xff, 0xd8]));
+      if (url.hostname === 'upload.mixbook.com') {
+        const id = 1000 + this.photos.length;
+        this.photos.push(id);
+        return json({ id, photo: [id, body.Filename, 2400, 1600] });
+      }
+      return url.pathname === '/graphql' ? this.graphql(call) : this.rest(call);
+    });
+    return this;
+  }
+
+  private listed = (p: Project) => ({
+    id: p.id, name: p.name, coverUrl: `https://media.mixbook.com/cover-${p.id}.png`, baseType: 'BOOK', createdAt: 'c', modifiedAt: 'm',
+    isArchived: this.archived.has(p.id), isOrdered: p.id === 12, projectPhotosCount: p.photos.length,
+  });
+
+  private graphql({ body: { query, variables: v } }: Call): Response {
+    const op = /(?:query|mutation) (\w+)/.exec(query)![1]!;
+    const archive = (on: boolean) => {
+      const known = this.projects.has(v.projectId);
+      if (known) this.archived[on ? 'add' : 'delete'](v.projectId);
+      return { success: known, errors: known ? [] : ['Request Failed'] };
+    };
+    switch (op) {
+      case 'ProductsQuery':
+        return ok({ products: { books: [book('67', 8.5, 8.5, '2'), book('69', 11, 8.5, '4', { basePriceCents: 3499 }), book('71', 8.5, 11, '3'), book('99', 5, 5, '2', { isAvailable: false })] } });
+      case 'Themes':
+        return ok({
+          themes: [
+            { name: 'Sunny', templates: [template('300', 5, '2', ['1800', '1007']), template('301', 9, '4', ['1800'])] },
+            { name: 'Blank', templates: [template('302', 1, '2', ['1800'])] },
+            { name: 'A card', templates: [template('900', 2, '100', ['77'])] },
+          ],
+          tagGroups: { books: [{ id: '1800', name: 'All Photo Books' }, { id: '1007', name: 'Travel Photo Books ' }] },
+        });
+      case 'ProjectsListQuery':
+        return ok({ myProjects: [...this.projects.values()].map(this.listed).filter((p) => v.filter !== 'ARCHIVED' || p.isArchived) });
+      case 'ProjectQuery':
+        return ok({ project: this.projects.has(Number(v.id)) ? this.listed(this.projects.get(Number(v.id))!) : null });
+      case 'MyPhotosQuery':
+        return ok({ myPhotos: this.photos.slice(v.offset, v.offset + v.limit).map((id) => ({ id, name: `${id}.jpg`, createdAt: 'c', takenAt: null, urls: { small: `https://media.mixbook.com/${id}.jpg` } })) });
+      case 'OrdersQuery':
+        return ok({ me: { orders: this.orders } });
+      case 'CreateProject': {
+        const id = 12;
+        this.projects.set(id, makeProject({ id, name: v.title, photos: v.photoIds.map((p: string) => ({ id: Number(p), width: 2400, height: 1600 })) }));
+        return ok({ createProject: { project: this.listed(this.projects.get(id)!), errors: [] } });
+      }
+      case 'ArchiveProject':
+        return ok({ archiveProject: archive(true) });
+      case 'RestoreProject':
+        return ok({ restoreProject: archive(false) });
+    }
+    throw new Error(`unexpected GraphQL ${op}`);
+  }
+
+  private rest({ path, body, query }: Call): Response {
+    const project = this.projects.get(Number(/projects\/(\d+)/.exec(path)?.[1] ?? query.pid));
+    if (path.endsWith('/sessions/current')) {
+      return ok({ session: { id: 1, login: 'me@example.com', authenticity_token: 'fake-csrf', oauth_token: 'fake-oauth', oauth_token_secret: 'fake-secret' } });
+    }
+    if (path.endsWith('/photos/batch_destroy')) {
+      this.photos = this.photos.filter((id) => !body.photo_ids.includes(id));
+      return ok(null);
+    }
+    if (path.endsWith('/cart/sync_item')) {
+      this.cart = body.quantity === 0 ? null : { project: body.project_id, product: body.product_id, quantity: body.quantity, id: 77 };
+      return ok({});
+    }
+    if (path.endsWith('/cart/set_shipping_method')) this.shipping = Number(query.shipping_option_id);
+    if (path.endsWith('/cart/set_coupon') && query.coupon_code !== 'WRONG') this.coupon = query.coupon_code!;
+    if (path.includes('/my/cart/')) return ok({ cart: this.cart && this.cartReply(this.cart) });
+    if (!project) return json({ error: 'Not Found' }, 404);
+    if (path.endsWith('/content')) return ok({ project: structuredClone(project) });
+    if (path.endsWith('/project/update')) project.name = query.name!;
+    if (path.endsWith('/add_photos')) {
+      for (const id of body.photo_ids) if (this.photos.includes(id)) project.photos.push({ id, width: 1000, height: 2000 });
+    }
+    if (path.endsWith('/autofill')) return ok({ variations: [{ pages: this.laidOut(project) }] });
+    if (path === `/api/projects/${project.id}`) this.save(project, body.project);
+    return ok({});
+  }
+
+  // As autofill really answers: new items with `id: null`, the parts a save refuses, and no back cover.
+  private laidOut(project: Project): Page[] {
+    const background = { id: null, client_id: 'nb', type: 'page_background_item', overflow: 1, related_item_id: null, related_item_client_id: null, background: { id: 71, name: 'x' } };
+    const style = { id: 4, client_id: 'st', opacity: 1, shape: { id: 9, name: 'square' } };
+    const at = (position: number, background_: object | null, content_items: object[]) => ({ id: null, position, background: background_, content_items }) as unknown as Page;
+    return [
+      at(-1, background, [{ ...photoItem(0, project.photos[0]!.id), id: null, style, logo: { id: 6 } }, { ...textItem(0, 'Title'), id: null, style: { ...style, shape: null } }]),
+      at(1, null, [{ id: null, client_id: 'x', type: 'page_sticker_item', sticker: { id: 81, url: 'u' } }]),
+      at(21, background, []),
+    ];
+  }
+
+  private save(project: Project, saved: { pages: any[]; photos: unknown[] }): void {
+    let next = 2000;
+    project.pages = saved.pages.map((p): Page => {
+      const old = project.pages.find((o) => o.id === p.id);
+      if (!p.content_items) return old!;
+      const content_items = p.content_items.map((i: any) => (i.id && !i.creator ? old!.content_items.find((o) => o.id === i.id)! : { ...i, id: i.id ?? ++next }));
+      return { id: p.id ?? ++next, position: p.position, background: p.background, content_items };
+    });
+  }
+
+  private cartReply(c: NonNullable<FakeMixbook['cart']>) {
+    return {
+      items: [{ id: c.id, product_id: c.product, project: { id: c.project, name: this.projects.get(c.project)!.name, pages_count: 20 }, quantity: c.quantity, total_price_cents: 4657 * c.quantity, discounted_price_cents: 2794 * c.quantity }],
+      shipping: { options: [1, 11].map((id) => ({ id, name: id === 1 ? 'Standard' : 'Budget', is_selected: this.shipping === id, expected_delivery_phrase: 'by Dec 24', price_cents: 999 })) },
+      coupon: this.coupon && { code: this.coupon, amount_cents: 1863, errors: [], banner_html: '<b>Sale</b>' },
+      bill: { subtotal_cents: 2794, shipping_cents: 999, total_cents: 4176, currency: 'usd', tax: { amount_cents: 383 } },
+    };
+  }
+}
+
+/** Every tool, on a fresh client that is signed in through MIXBOOK_SESSION. */
+export async function startTools(): Promise<{ h: TestHarness; client: MixbookClient; fake: FakeMixbook }> {
+  process.env.MIXBOOK_SESSION = PAIR;
+  const fake = new FakeMixbook().install();
+  const client = new MixbookClient();
+  // Every letter is half as wide as it is high.
+  vi.spyOn(client.fonts, 'metrics').mockResolvedValue({ ascent: 0.8, descent: 0.2, width: (t) => t.length * 0.5 });
+  const registrars = [registerHealthcheckTools, registerCatalogTools, registerPhotoTools, registerProjectTools, registerCartTools, registerOrderTools];
+  const h = await createTestHarness((s) => registrars.forEach((register) => register(s, client)));
+  return { h, client, fake };
+}

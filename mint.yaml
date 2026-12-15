@@ -1,0 +1,53 @@
+version: 1
+name: Mixbook
+slug: mixbook
+summary: >-
+  Make Mixbook photo books on your own account: find a design, upload photos, edit the pages and fill the cart.
+  It stops before checkout, payment or any order.
+
+# The sign-in is read once from the user's signed-in mixbook.com tab over the ContextMint Bridge, so a hosted
+# registration also needs `runtime: fly-shared`, `bridge: true` and `bridgePortEnv: FETCHPROXY_WS_PORT`. Those are
+# registration fields, which this manifest has no place for. Every request after that comes from the server.
+# Setting MIXBOOK_SESSION as a secret skips the bridge.
+
+identity:
+  # A sign-in belongs to one person, so two callers must not share a child.
+  perUserChild: true
+
+env:
+  - name: MIXBOOK_SESSION
+    secret: true
+    required: false
+    help: >-
+      The two sign-in cookies from mixbook.com, as "remember_me=...; session_version=...". Optional: the ContextMint
+      Bridge extension reads them when this is absent.
+  - name: FETCHPROXY_WS_PORT
+    required: false
+    help: Port of the ContextMint Bridge (default 37149). A hosted registration has it set through bridgePortEnv.
+  - name: MIXBOOK_REQUEST_TIMEOUT_MS
+    required: false
+    help: Timeout of an ordinary request in milliseconds (default 30000).
+
+state:
+  dataDir: true
+  reason: >-
+    It holds the bridge identity ($HOME/.fetchproxy/identity/mixbook-mcp.json), which the pair code comes from, and the
+    sign-in read from the browser (.mixbook-mcp/session.json, readable only by the server). Without it every restart
+    would ask the user to pair and reload Mixbook again.
+
+egress:
+  allow:
+    # Both APIs. With upload.mixbook.com, the only hosts sent a credential.
+    - www.mixbook.com
+    - upload.mixbook.com
+    # Pictures of covers and photos. No credential is sent.
+    - media.mixbook.com
+    # Mixbook's fonts, read to measure text. No credential is sent.
+    - mixbook.s3.amazonaws.com
+
+examples:
+  - prompt: Which Mixbook photo books are there under $40, and which travel designs fit them?
+  - prompt: Make a photo book from the photos in my upload folder and title it "Summer 2026".
+    note: Uploads after you confirm, then lays the photos out.
+  - prompt: Put my newest photo book in the cart. What would it cost, and would it arrive before Christmas?
+    note: Fills the cart and shows the total. It never orders.

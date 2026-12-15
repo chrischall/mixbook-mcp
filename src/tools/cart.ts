@@ -1,0 +1,190 @@
+import type { McpServer } from '@modelcontextprotocol/server';
+import { confirmTokenParam, confirmWrite, minifiedResult } from '@chrischall/mcp-utils';
+import { z } from 'zod';
+import { photoSlots } from '../book.js';
+import { bookName, books } from '../catalog.js';
+import type { MixbookClient } from '../client.js';
+import { CONFIRMED, DESTROY, EDIT, READ, familyMeta, idArg, refuse, usd } from './_shared.js';
+
+// The cart, up to the total. Checkout, payment and ordering are not in src/api.ts, so nothing here can reach them.
+
+interface Cart {
+  items: Array<{
+    id: number;
+    product_id: number;
+    project: { id: number; name: string; pages_count: number };
+    quantity: number;
+    total_price_cents: number;
+    discounted_price_cents: number;
+  }>;
+  shipping?: {
+    options: Array<{ id: number; name: string; is_selected: boolean; expected_delivery_phrase: string; price_cents: number }>;
+  } | null;
+  coupon?: { code: string; amount_cents: number; errors: unknown[] } | null;
+  bill?: { subtotal_cents: number; shipping_cents: number; total_cents: number; currency: string; tax?: { amount_cents: number } | null } | null;
+}
+
+const NOT_ORDERED = 'Nothing is ordered. This server cannot check out; do that on mixbook.com.';
+
+/** The cart, or undefined when there is nothing in it. */
+async function readCart(client: MixbookClient): Promise<Cart | undefined> {
+  const cart = (await client.call<{ cart?: Cart | null } | null>('cart'))?.cart;
+  return cart?.items?.length ? cart : undefined;
+}
+
+const describeCart = (cart: Cart | undefined) =>
+  cart
+    ? {
+        items: cart.items.map((i) => ({
+          cart_item_id: i.id,
+          project_id: i.project.id,
+          name: i.project.name,
+          product_id: i.product_id,
+          quantity: i.quantity,
+          price_usd: usd(i.total_price_cents),
+          after_coupon_usd: usd(i.discounted_price_cents),
+        })),
+        coupon: cart.coupon && { code: cart.coupon.code, saves_usd: usd(cart.coupon.amount_cents) },
+        shipping: (cart.shipping?.options ?? []).map((o) => ({
+          shipping_option_id: o.id,
+          name: o.name,
+          arrives: o.expected_delivery_phrase,
+          price_usd: usd(o.price_cents),
+          ...(o.is_selected ? { selected: true } : {}),
+        })),
+        total: cart.bill && {
+          items_usd: usd(cart.bill.subtotal_cents),
+          shipping_usd: usd(cart.bill.shipping_cents),
+          tax_usd: usd(cart.bill.tax?.amount_cents ?? 0),
+          total_usd: usd(cart.bill.total_cents),
+          currency: cart.bill.currency,
+        },
+        note: NOT_ORDERED,
+      }
+    : { items: [], note: 'The cart is empty.' };
+
+async function fullCart(client: MixbookClient): Promise<Cart> {
+  const cart = await readCart(client);
+  if (!cart) throw refuse('the cart is empty', 'Add a book with mixbook_add_to_cart first.');
+  return cart;
+}
+
+export function registerCartTools(server: McpServer, client: MixbookClient): void {
+  server.registerTool(
+    'mixbook_get_cart',
+    {
+      description: 'Show the Mixbook cart: items, coupon, shipping choices with arrival dates, tax and total. Read-only; it orders nothing.',
+      inputSchema: z.object({}),
+      annotations: READ,
+      _meta: familyMeta('lookup', { aliases: ['mixbook total', 'how much is my photo book'] }),
+    },
+    async () => minifiedResult(describeCart(await readCart(client))),
+  );
+
+  server.registerTool(
+    'mixbook_add_to_cart',
+    {
+      description: `Put a photo book in the Mixbook cart, or change the quantity of one that is in it, and show the total. This never orders or pays. ${CONFIRMED}`,
+      inputSchema: z.object({
+        project_id: idArg.describe('The project_id of a book.'),
+        quantity: z.number().int().min(1).max(100).default(1),
+        confirmToken: confirmTokenParam,
+      }),
+      annotations: EDIT,
+      _meta: familyMeta('change', { aliases: ['price my photo book'] }),
+    },
+    async ({ project_id, quantity, confirmToken }, ctx) => {
+      const [project, sold, cart] = await Promise.all([client.project(project_id), books(client), readCart(client)]);
+      const book = sold.find((b) => b.id === String(project.intended_product.id));
+      if (!book) throw refuse('this project is not a photo book that Mixbook sells now', 'Open it on mixbook.com to order it.');
+      // Mixbook's cart takes a book of any length, even one that cannot be printed.
+      const pages = project.pages.filter((p) => p.position > 0).length;
+      if (pages < book.minPageCount || pages > book.maxPageCount) {
+        throw refuse(`this book has ${pages} pages, and the ${bookName(book)} takes ${book.minPageCount} to ${book.maxPageCount}`, 'Change the number of pages on mixbook.com.');
+      }
+      const held = cart?.items.find((i) => String(i.project.id) === project_id);
+      const empty = photoSlots(project).filter((s) => !s.photo).length;
+      const gate = await confirmWrite(ctx, {
+        tool: 'mixbook_add_to_cart',
+        action: 'mixbook.cart.set',
+        summary: `${held ? `Change "${project.name}" in the cart from ${held.quantity} to ${quantity}` : `Put ${quantity} x "${project.name}" in the Mixbook cart`}`,
+        account: undefined,
+        target: `${project_id}@${project.modified_at}`,
+        payload: { project_id, quantity, book: bookName(book), pages, ...(empty ? { empty_photo_slots: empty } : {}) },
+        confirmToken,
+      });
+      if (gate) return gate;
+      await client.call('syncCartItem', {
+        body: { project_id: project.id, product_id: project.intended_product.id, quantity, ...(held ? { cart_item_id: held.id } : {}) },
+      });
+      return minifiedResult(describeCart(await readCart(client)));
+    },
+  );
+
+  server.registerTool(
+    'mixbook_remove_from_cart',
+    {
+      description: `Take an item out of the Mixbook cart. The project itself stays on the account. ${CONFIRMED}`,
+      inputSchema: z.object({ cart_item_id: idArg.describe('From mixbook_get_cart.'), confirmToken: confirmTokenParam }),
+      annotations: DESTROY,
+      _meta: familyMeta('change', { aliases: ['empty mixbook cart'] }),
+    },
+    async ({ cart_item_id, confirmToken }, ctx) => {
+      const find = (cart: Cart | undefined) => cart?.items.find((i) => String(i.id) === cart_item_id);
+      const item = find(await readCart(client));
+      if (!item) throw refuse(`cart item ${cart_item_id} is not in the cart`, 'mixbook_get_cart shows what is.');
+      const gate = await confirmWrite(ctx, {
+        tool: 'mixbook_remove_from_cart',
+        action: 'mixbook.cart.remove',
+        summary: `Take "${item.project.name}" out of the Mixbook cart`,
+        account: undefined,
+        target: cart_item_id,
+        payload: { cart_item_id, project_id: item.project.id, quantity: item.quantity },
+        confirmToken,
+      });
+      if (gate) return gate;
+      await client.call('syncCartItem', { body: { project_id: item.project.id, product_id: item.product_id, quantity: 0, cart_item_id: item.id } });
+      const left = await readCart(client);
+      if (find(left)) throw refuse('Mixbook said it removed the item, but it is still in the cart', 'Try again.');
+      return minifiedResult(describeCart(left));
+    },
+  );
+
+  server.registerTool(
+    'mixbook_set_shipping_method',
+    {
+      description: 'Choose a shipping method for the cart and show the new total. This orders nothing.',
+      inputSchema: z.object({ shipping_option_id: idArg.describe('From mixbook_get_cart.') }),
+      annotations: EDIT,
+      _meta: familyMeta('change', { aliases: ['mixbook shipping'] }),
+    },
+    async ({ shipping_option_id }) => {
+      const options = (await fullCart(client)).shipping?.options ?? [];
+      if (!options.some((o) => String(o.id) === shipping_option_id)) {
+        throw refuse(`the cart has no shipping option ${shipping_option_id}`, `It has ${options.map((o) => `${o.id} (${o.name})`).join(', ') || 'none'}.`);
+      }
+      await client.call('cartShippingMethod', { query: { shipping_option_id } });
+      return minifiedResult(describeCart(await readCart(client)));
+    },
+  );
+
+  server.registerTool(
+    'mixbook_apply_coupon',
+    {
+      description: 'Use a coupon code on the cart, in place of the one it has, and show the new total. This orders nothing.',
+      inputSchema: z.object({ code: z.string().trim().min(1).max(50) }),
+      annotations: EDIT,
+      _meta: familyMeta('change', { aliases: ['mixbook promo code'] }),
+    },
+    async ({ code }) => {
+      const before = (await fullCart(client)).coupon?.code;
+      await client.call('cartCoupon', { query: { coupon_code: code } });
+      const cart = await readCart(client);
+      // Mixbook answers 200 to a code that does not exist and keeps the old one.
+      if (cart?.coupon?.code.toLowerCase() !== code.toLowerCase()) {
+        throw refuse(`Mixbook did not accept the coupon ${code}`, cart?.coupon ? `The cart still has ${cart.coupon.code}.` : 'The cart has no coupon.');
+      }
+      return minifiedResult({ ...describeCart(cart), previous_coupon: before ?? null });
+    },
+  );
+}

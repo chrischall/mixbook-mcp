@@ -1,0 +1,31 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## What this is
+
+An MCP server for Mixbook. It makes photo books and fills the cart on the user's own account. **It never checks out.** `src/api.ts` is the whole list of requests it can send, and `tests/api.test.ts` fails when that list changes. Before adding one, check that it does not order, pay, or close anything. Many Mixbook `GET` requests are changes, so the method tells you nothing.
+
+`docs/MIXBOOK-API.md` has the two APIs and everything seen live.
+
+## Commands
+
+- `npm run build`: `tsc`, then the bundle.
+- `npm run test:coverage`: typecheck (source and tests) plus vitest at 100% coverage. CI runs this one.
+- `npx mcp-utils-skill-sections --write`: regenerate the `<!-- fleet:… -->` parts of `skills/mixbook/SKILL.md`. Build first.
+
+## Rules that are easy to break
+
+- **The sign-in is the `remember_me` + `session_version` cookie pair, and it is as good as a password.** Keep only those two, never log them, and never put a real one in a test. The order is `MIXBOOK_SESSION`, the saved pair, then the browser, once. A refused `MIXBOOK_SESSION` is reported, never replaced.
+- **A save sends every page.** A page left out of `PUT projects/:id` is deleted. An unchanged page is `{id, client_id}`, and `src/book.ts` fills those in.
+- **Text prints from `text_document.flow`, the position of each word, not from the text.** So `src/text.ts` breaks the lines itself, with Mixbook's font files. A change there must still match the layouts Mixbook's editor saves.
+- **Mixbook's fonts are licensed.** They are read when needed and kept in memory only. Never save or commit one.
+- **`mixbook_autofill` refuses a book that has photos on its pages.** Live, it removed placed photos and reset the title.
+- **Use REST autofill, not GraphQL `autofillProject`,** which cut a 20-page book to 3 pages. The cart takes a book that is too short to print, so `mixbook_add_to_cart` checks the page limits.
+- **There is no project delete, on purpose.** Mixbook's cannot be undone, so the tools archive.
+- **A coupon that is refused answers 200** and leaves the old one. Compare the cart afterwards.
+- `scripts/bundle.mjs` swaps in fontkit's browser version of one file; the bundle does not start without it.
+
+## Not known
+
+Whether a book made here prints well (nothing was ever ordered), how long a sign-in lasts, and how an order looks in `mixbook_list_orders` beyond the fields it asks for.
