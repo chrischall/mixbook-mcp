@@ -143,7 +143,7 @@ describe('projects', () => {
 
   it('shows the pages in reading order, with the cover', async () => {
     const book = await run('mixbook_get_project', { project_id: '11' });
-    expect(book).toMatchObject({ name: 'Summer', product: 'Matte Hardcover', theme: 'Sunny', pages: 20, photo_slots: 2, photos_placed: 0, photos: [{ photo_id: 21 }] });
+    expect(book).toMatchObject({ name: 'Summer', product: 'Matte Hardcover', theme: 'Sunny', pages: 20, photo_slots: 2, photos_placed: 0, photo_ids: [21], photos: [{ photo_id: 21 }] });
     expect(book.contents).toEqual([
       { page: 'front cover', texts: [{ item_id: 102, text: 'Year in\nReview', font: 'Futura', size: 18 }], photo_slots: [{ item_id: 103, photo_id: null, shape: 1.5 }] },
       { page: 'page 1', texts: [], photo_slots: [{ item_id: 104, photo_id: null, shape: 1.5 }] },

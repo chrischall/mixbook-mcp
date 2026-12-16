@@ -119,6 +119,7 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
         product_id: project.intended_product.id,
         theme: project.template.name,
         ...counts(project),
+        photo_ids: project.photos.map((p) => p.id),
         photos: project.photos.map((p) => describePhoto(p, uses)),
         ...(versions.length ? { undo: versions } : {}),
         contents: outlineBook(project),
