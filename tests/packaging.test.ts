@@ -53,5 +53,5 @@ it('every tool but the healthcheck carries a family hint', () => {
 // Anything that destroys, spends or exposes something must ask first.
 it('exactly these tools ask for a confirmation', () => {
   const gated = tools.filter((t) => 'confirmToken' in ((t.inputSchema as { properties?: object }).properties ?? {})).map((t) => t.name);
-  expect(gated.sort()).toEqual(['add_to_cart', 'autofill', 'delete_photos', 'remove_from_cart', 'upload_photos'].map((t) => `mixbook_${t}`));
+  expect(gated.sort()).toEqual(['add_to_cart', 'autofill', 'delete_photos', 'place_photos', 'remove_from_cart', 'upload_photos'].map((t) => `mixbook_${t}`));
 });

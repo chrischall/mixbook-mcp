@@ -60,7 +60,7 @@ Start with `mixbook_healthcheck`. If it fails, follow its `hint`.
 6. `mixbook_set_text` and `mixbook_set_photo` change one item, by its `item_id`. Text that is too long is made smaller, and refused if it still does not fit. `mixbook_show_pages` shows the change at once; the cover in `mixbook_get_project` follows some seconds later.
 7. `mixbook_add_to_cart`: the confirmation counts the empty photo slots. Then show the user the total, the coupon, and when each shipping choice arrives.
 
-To add photos later, use `mixbook_place_photos`: it fills the empty slots and leaves everything else alone. With `add_pages` a book also gets new pages for the rest; say what they cost, because pages can be removed only on mixbook.com. `mixbook_autofill` is only for a book that has no photos on its pages yet, because it resets the texts. `mixbook_set_photo` changes one slot; a picture across two pages is one slot.
+To add photos later, use `mixbook_place_photos`: it fills the empty slots and leaves everything else alone. With `add_pages` a book also gets new pages for the rest. Pages that cost extra ask for a confirmation that gives the price; show the user any preview first, because pages can be removed only on mixbook.com. `mixbook_autofill` is only for a book that has no photos on its pages yet, because it resets the texts. `mixbook_set_photo` changes one slot; a picture across two pages is one slot.
 
 Cards are sold in fixed quantities, such as 25, so ask how many. Putting one in the cart makes Mixbook add a blank envelope project to the account: leave it there while the card is in the cart.
 

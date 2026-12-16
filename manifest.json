@@ -156,7 +156,7 @@
     },
     {
       "name": "mixbook_place_photos",
-      "description": "Put the photos that are on no page yet into the empty slots, or on new pages of a book"
+      "description": "Put the photos that are on no page yet into the empty slots, or on new pages of a book (confirm-gated when those cost extra)"
     },
     {
       "name": "mixbook_set_text",

@@ -1,8 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { confirmTokenParam, confirmWrite, minifiedResult } from '@chrischall/mcp-utils';
 import { z } from 'zod';
-import { autofillBody, editItemsBody, extraPages, fillEmptySlots, findItem, findPage, insidePages, outlineBook, pageName, photoSlots, placePhoto, unplacedPhotos, type Item, type Page, type Project } from '../book.js';
-import { designsOf, findProduct, type Product } from '../catalog.js';
+import { autofillBody, editItemsBody, extraPages, fillEmptySlots, findItem, findPage, insidePages, outlineBook, pageName, photoSlots, placePhoto, unplacedPhotos, type Item, type Page, type Photo, type Project } from '../book.js';
+import { designsOf, findProduct } from '../catalog.js';
 import type { MixbookClient } from '../client.js';
 import { toPng } from '../png.js';
 import { drawPage } from '../render.js';
@@ -53,6 +53,19 @@ const MOST_PAGES = 4;
 async function save(client: MixbookClient, project: Project, changes: Map<Item, object>, added?: Page[]): Promise<Project> {
   await client.saveProject(project.id, editItemsBody(project, changes, added));
   return client.project(String(project.id));
+}
+
+/** Where waiting photos would go: the empty slots, then new pages of a book, with what those pages cost. */
+async function planPhotos(client: MixbookClient, project: Project, waiting: Photo[], addPages: boolean) {
+  const { changes, left } = fillEmptySlots(project, waiting);
+  if (!addPages || left.length === 0) return { changes, added: [] as Page[], above: 0, moreCents: 0, sumCents: 0 };
+  const { pages } = await findProduct(client, String(project.intended_product.id));
+  if (!pages) throw refuse('only a photo book can have pages added', `Its empty slots take ${waiting.length - left.length} of the ${waiting.length} photos. Nothing was placed.`);
+  const { added } = extraPages(project, left, pages.max);
+  const inside = insidePages(project).length;
+  const aboveIncluded = (count: number) => Math.max(0, count - pages.included);
+  const above = aboveIncluded(inside + added.length);
+  return { changes, added, above, moreCents: (above - aboveIncluded(inside)) * pages.extraCents, sumCents: above * pages.extraCents };
 }
 
 /** Lay the project's photos out on its pages, and read back what was saved. */
@@ -239,44 +252,55 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
     {
       description:
         'Put the photos of a project that are on no page yet into its empty slots, in their order, and change nothing else. With add_pages, a book also gets ' +
-        'new pages at the end for the rest, in twos, in the style of its own pages; pages above the included number cost extra. Pages can be removed only on mixbook.com.',
+        'new pages at the end for the rest, in twos, in the style of its own pages. Pages can be removed only on mixbook.com. ' +
+        `Pages above the included number cost extra, and only those need a confirmation. ${CONFIRMED}`,
       inputSchema: z.object({
         project_id: projectId,
         photo_ids: photoIds.default([]).describe('Photos on the account to add to the project first.'),
         add_pages: z.boolean().default(false),
+        confirmToken: confirmTokenParam,
       }),
       annotations: ADD,
       _meta: familyMeta('change', { aliases: ['add photos to my book pages', 'fill empty slots'] }),
     },
-    async ({ project_id, photo_ids, add_pages }) => {
+    async ({ project_id, photo_ids, add_pages, confirmToken }, ctx) => {
       let project = await client.project(project_id);
       const inProject = (id: string) => project.photos.some((p) => String(p.id) === id);
-      if (!photo_ids.every(inProject)) {
-        await client.call('addPhotos', { id: project_id, body: { photo_ids: photo_ids.filter((id) => !inProject(id)).map(Number) } });
+      const fresh = [...new Set(photo_ids)].filter((id) => !inProject(id));
+      // Planned before anything is added, so that asking changes nothing. How many pages it takes depends on the
+      // number of photos and not on their shape, so a photo that is not in the project yet can have any.
+      const expected = [...unplacedPhotos(project), ...fresh.map((id) => ({ id: Number(id), width: 1, height: 1 }))];
+      const { added: pagesToAdd, moreCents } = await planPhotos(client, project, expected, add_pages);
+      if (moreCents > 0) {
+        const gate = await confirmWrite(ctx, {
+          tool: 'mixbook_place_photos',
+          action: 'mixbook.project.add_pages',
+          summary: `Add ${pagesToAdd.length} pages to "${project.name}" for photos that have no slot, which adds $${usd(moreCents).toFixed(2)} to the price of each copy`,
+          account: undefined,
+          target: `${project_id}@${project.modified_at}`,
+          payload: { project_id, photos_to_place: expected.length, pages_to_add: pagesToAdd.length, extra_usd_per_copy: usd(moreCents), ...(fresh.length ? { photos_to_add_first: fresh } : {}) },
+          confirmToken,
+        });
+        if (gate) return gate;
+      }
+      if (fresh.length) {
+        await client.call('addPhotos', { id: project_id, body: { photo_ids: fresh.map(Number) } });
         project = await client.project(project_id);
       }
-      const unknown = photo_ids.filter((id) => !inProject(id));
+      const unknown = fresh.filter((id) => !inProject(id));
       if (unknown.length) throw refuse(`these photos are not on this account: ${unknown.join(', ')}`, 'mixbook_list_photos has the ids. Nothing was placed.');
       const waiting = unplacedPhotos(project);
       if (waiting.length === 0) throw refuse('every photo of this project is on a page already', 'Give photo_ids of other photos, or use mixbook_set_photo to change one.');
-      const { changes, left } = fillEmptySlots(project, waiting);
-      let added: Page[] = [];
-      let product: Product | undefined;
-      if (add_pages && left.length > 0) {
-        product = await findProduct(client, String(project.intended_product.id));
-        if (!product.pages) throw refuse('only a photo book can have pages added', `Its empty slots take ${waiting.length - left.length} of the ${waiting.length} photos. Nothing was placed.`);
-        ({ added } = extraPages(project, left, product.pages.max));
-      }
+      const { changes, added, above, sumCents } = await planPhotos(client, project, waiting, add_pages);
       if (changes.size + added.length === 0) {
         throw refuse('this project has no empty photo slot', 'A book can get more pages with add_pages; otherwise use mixbook_set_photo to change a photo.');
       }
       const before = placed(project);
       const after = await save(client, project, changes, added);
-      const beyond = product?.pages ? Math.max(0, insidePages(after).length - product.pages.included) : 0;
       return minifiedResult({
         project_id,
         placed_now: placed(after) - before,
-        ...(added.length ? { pages_added: added.length, pages_above_included: beyond, extra_pages_usd: usd(beyond * product!.pages!.extraCents) } : {}),
+        ...(added.length ? { pages_added: added.length, pages_above_included: above, extra_pages_usd: usd(sumCents) } : {}),
         ...counts(after),
       });
     },
