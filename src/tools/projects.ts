@@ -1,14 +1,15 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { confirmTokenParam, confirmWrite, minifiedResult } from '@chrischall/mcp-utils';
 import { z } from 'zod';
-import { autofillBody, extraPages, fillEmptySlots, findItem, findPage, insidePages, pageName, photoSlots, placePhoto, unplacedPhotos, type Item, type Page, type Photo, type Project } from '../book.js';
+import { extraPages, fillEmptySlots, findItem, findPage, insidePages, pageName, photoSlots, placePhoto, replaceBody, unplacedPhotos, type Item, type Page, type Photo, type Project } from '../book.js';
 import { designsOf, findProduct } from '../catalog.js';
 import type { MixbookClient } from '../client.js';
 import { outlineBook } from '../outline.js';
 import { toPng } from '../png.js';
 import { drawPage } from '../render.js';
 import { fitText, readStyle, readText, tidyText } from '../text.js';
-import { ADD, CONFIRMED, DESTROY, EDIT, READ, dataUrl, familyMeta, idArg, imageContent, pictures, refuse, saveEdit, usd, withPhoto } from './_shared.js';
+import { themeFor } from './design.js';
+import { ADD, CONFIRMED, DESTROY, EDIT, READ, dataUrl, familyMeta, idArg, imageContent, pageArg, pictures, projectId, refuse, saveEdit, usd, withPhoto } from './_shared.js';
 
 interface ListedProject {
   id: number;
@@ -35,7 +36,6 @@ const describe = (p: ListedProject) => ({
 /** "March 2027", as Mixbook takes it. */
 const monthName = (month: string): string => new Date(month).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-const projectId = idArg.describe('The project_id from mixbook_list_projects or mixbook_create_project.');
 const photoIds = z.array(idArg).max(500);
 
 const placed = (project: Project): number => photoSlots(project).filter((s) => s.photo).length;
@@ -74,7 +74,7 @@ async function planPhotos(client: MixbookClient, project: Project, waiting: Phot
 
 /** Lay the project's photos out on its pages, and read back what was saved. */
 async function autofill(client: MixbookClient, project: Project): Promise<Project> {
-  await client.saveProject(project.id, autofillBody(project, await client.layOut(project.id)));
+  await client.saveProject(project.id, replaceBody(project, await client.layOut(project.id)));
   return client.project(String(project.id));
 }
 
@@ -127,16 +127,21 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
     {
       description:
         `Show pictures of up to ${MOST_PAGES} pages of a project as they are now. They are drawn here, the way Mixbook's editor draws them; ` +
-        'Mixbook itself only has a picture of the front cover. An empty photo slot is gray and does not print. not_drawn names anything left out. Read-only.',
+        'Mixbook itself only has a picture of the front cover. An empty photo slot is gray and does not print. not_drawn names anything left out. With template_id, a book is shown as it would be after mixbook_change_theme. Read-only.',
       inputSchema: z.object({
         project_id: projectId,
-        pages: z.array(z.union([z.string().min(1), z.number().int().positive()]).transform(String)).min(1).max(MOST_PAGES).describe('Page numbers, or names from mixbook_get_project such as "front cover", "back cover" or "January 2027 days".'),
+        template_id: idArg.optional().describe('Another theme to show a book in, from mixbook_search_themes. Nothing is saved.'),
+        pages: z.array(pageArg).min(1).max(MOST_PAGES).describe('Page numbers, or names from mixbook_get_project such as "front cover", "back cover" or "January 2027 days".'),
       }),
       annotations: READ,
       _meta: familyMeta('lookup', { aliases: ['preview my photo book', 'see book pages'] }),
     },
-    async ({ project_id, pages }) => {
-      const project = await client.project(project_id);
+    async ({ project_id, pages, template_id }) => {
+      let project = await client.project(project_id);
+      if (template_id) {
+        await themeFor(client, project, template_id);
+        project = { ...project, pages: await client.inTheme(project.id, Number(template_id)) };
+      }
       const found = pages.map((name) => findPage(project, name));
       const { effective_aspect_ratio: ratio } = project.intended_product;
       const pixels = PAGE_PIXELS / Math.max(ratio, 1 / ratio);

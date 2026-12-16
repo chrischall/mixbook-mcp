@@ -13,6 +13,7 @@ import {
 } from '@chrischall/mcp-utils';
 import { GRAPHQL, GRAPHQL_URL, MEDIA_HOST, REST_URL, UPLOAD_URL, endpoint, type GraphqlName, type RestName } from './api.js';
 import type { Page, Project } from './book.js';
+import type { Layout } from './design.js';
 import { FontLibrary } from './fonts.js';
 import { modernDoc } from './old-text.js';
 import { flowOf } from './text.js';
@@ -172,8 +173,24 @@ export class MixbookClient {
     return pages;
   }
 
+  /** Have Mixbook work out a book in another design, with its photos and most of its words. This stores nothing. */
+  async inTheme(id: number, templateId: number): Promise<Page[]> {
+    const { preview } = await this.call<{ preview: Page[] }>('changeTheme', { body: { project_id: id, template_id: templateId, scope: 'full' } });
+    if (!preview?.length) throw new MixbookApiError(200, 'Mixbook could not put this book in that theme', 'Try another one from mixbook_search_themes.');
+    await this.modernize(preview);
+    return preview;
+  }
+
+  /** The layouts for the pages of a project. Only the last list is kept: one is about 7 MB. */
+  layouts(project: Project, covers = false): Promise<Layout[]> {
+    const name = `layouts ${covers ? project.id : `${project.intended_product.id} ${project.template.id}`} ${covers}`;
+    for (const other of this.catalog.keys()) if (other.startsWith('layouts') && other.endsWith(String(covers)) && other !== name) this.catalog.delete(other);
+    const query: Record<string, number> = covers ? { project_id: project.id } : { product_id: project.intended_product.id, project_template_id: project.template.id };
+    return this.keep(name, async () => (await this.call<{ layouts: Layout[] }>(covers ? 'coverLayouts' : 'layouts', { query })).layouts);
+  }
+
   /** Give the texts that only have the old format the document that the editor would. */
-  private async modernize(pages: Page[]): Promise<void> {
+  async modernize(pages: Page[]): Promise<void> {
     for (const item of pages.flatMap((p) => p.content_items)) {
       if (item.type !== 'page_text_item' || item.text_document || typeof item.text !== 'string' || !item.text) continue;
       const doc = modernDoc(item.text);

@@ -23,6 +23,15 @@ export const REST = {
   // dropped a 20-page book to 3 pages, below what the product can be printed with.
   autofill: { method: 'POST', path: '/projects/:id/autofill', timeoutMs: 120_000 },
   saveProject: { method: 'PUT', path: '/projects/:id', write: true, timeoutMs: 60_000 },
+  // Works out a book in another theme and stores nothing, like autofill.
+  changeTheme: { method: 'POST', path: '/v2/creation/generate_change_theme_preview', timeoutMs: 120_000 },
+  // About 7 MB for a book. The covers of other designs are a list of their own.
+  layouts: { method: 'GET', path: '/layouts', timeoutMs: 60_000 },
+  coverLayouts: { method: 'GET', path: '/layouts/cover_layouts_by_origin_tag_group' },
+  stickers: { method: 'GET', path: '/stickers' },
+  stickersOfTheme: { method: 'GET', path: '/stickers/recommended' },
+  backgrounds: { method: 'GET', path: '/backgrounds' },
+  backgroundsOfTheme: { method: 'GET', path: '/backgrounds/recommended' },
   // Only here are envelopes listed; GraphQL's product list leaves them out.
   storeProducts: { method: 'GET', path: '/v2/products' },
   events: { method: 'GET', path: '/events' },

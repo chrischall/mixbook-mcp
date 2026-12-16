@@ -3,10 +3,12 @@ import { vi } from 'vitest';
 import { createTestHarness, type TestHarness } from '@chrischall/mcp-utils/test';
 import type { Item, Page, Project } from '../src/book.js';
 import { MixbookClient } from '../src/client.js';
+import type { Layout } from '../src/design.js';
 import { registerAddressTools } from '../src/tools/addresses.js';
 import { registerCalendarTools } from '../src/tools/calendar.js';
 import { registerCartTools } from '../src/tools/cart.js';
 import { registerCatalogTools } from '../src/tools/catalog.js';
+import { registerDesignTools } from '../src/tools/design.js';
 import { registerHealthcheckTools } from '../src/tools/healthcheck.js';
 import { registerOrderTools } from '../src/tools/orders.js';
 import { registerPhotoTools } from '../src/tools/photos.js';
@@ -36,6 +38,14 @@ export const monthItem = (id: number, over: Partial<Item> = {}): Item => {
 
 export const page = (position: number, items: Item[]): Page => ({
   id: 500 + position, position, background: { id: 900 + position, client_id: `b${position}`, rel_x: 0, rel_y: 0, rel_width: 1, rel_height: 1, background: { id: 70, urls: [{ width: 9, height: 9, url: 'https://media.mixbook.com/bg.png' }] } }, content_items: items,
+});
+
+const IMG = (name: string) => [{ width: 200, height: 200, url: `https://media.mixbook.com/${name}.png` }];
+export const STICKERS = [{ id: 81, width: 200, height: 100, urls: IMG('s81') }, { id: 82, width: 100, height: 100, is_foil: true, urls: IMG('s82') }, { id: 83, width: 50, height: 100, urls: IMG('s83') }];
+export const BACKGROUNDS = [{ id: 71, width: 300, height: 300, urls: IMG('b71') }, { id: 72, width: 600, height: 300, urls: IMG('b72') }];
+/** Layouts as Mixbook sends them: photo slots can hold a sample photo, and texts the words of the theme. */
+export const layout = (client_id: string, pages: Array<[number, Item[]]>, over: Partial<Layout> = {}): Layout => ({
+  client_id, aspect_ratio: 1, is_thematic: false, pages: pages.map(([position, items]) => ({ ...page(position, items), id: null, background: null })), ...over,
 });
 
 export function makeProject(over: Partial<Project> = {}): Project {
@@ -90,6 +100,10 @@ export class FakeMixbook {
   coupon: string | null = 'WELCOME';
   shipping = 1;
   orders: object[] = [];
+  layouts: Layout[] = [];
+  coverLayouts: Layout[] = [];
+  /** The pages of a book in another theme. */
+  themed: Page[] = [];
   /** What a new project of some product looks like, when it is not the usual book. */
   made: Record<number, Partial<Project>> = {};
   /** Answers instead of the fake when it returns something. */
@@ -209,6 +223,11 @@ export class FakeMixbook {
     if (path.endsWith('/cart/set_shipping_method')) this.shipping = Number(query.shipping_option_id);
     if (path.endsWith('/cart/set_coupon') && query.coupon_code !== 'WRONG') this.coupon = query.coupon_code!;
     if (path.includes('/my/cart/')) return ok({ cart: this.cart && this.cartReply(this.cart) });
+    if (path === '/api/layouts') return ok({ layouts: structuredClone(this.layouts) });
+    if (path === '/api/layouts/cover_layouts_by_origin_tag_group') return ok({ layouts: structuredClone(this.coverLayouts) });
+    if (path === '/api/v2/creation/generate_change_theme_preview') return ok({ preview: structuredClone(this.themed) });
+    const art = path.startsWith('/api/stickers') ? STICKERS : path.startsWith('/api/backgrounds') ? BACKGROUNDS : undefined;
+    if (art) return ok(path.endsWith('/recommended') ? { contents: art } : { contents: art.slice(Number(query.offset), Number(query.offset) + Number(query.limit)), count: art.length });
     if (!project) return json({ error: 'Not Found' }, 404);
     if (path.endsWith('/content')) return ok({ project: structuredClone(project) });
     if (path.endsWith('/project/update')) project.name = query.name!;
@@ -240,11 +259,16 @@ export class FakeMixbook {
 
   private save(project: Project, saved: { pages: any[]; photos: unknown[] }): void {
     let next = 2000;
+    // A save names a picture by its id; Mixbook answers with all of it.
+    const whole = (asset: { id: number }) => [...STICKERS, ...BACKGROUNDS].find((a) => a.id === asset.id) ?? asset;
+    if ((saved as any).template) project.template = { ...project.template, id: (saved as any).template.id };
     project.pages = saved.pages.map((p): Page => {
       const old = project.pages.find((o) => o.id === p.id);
       if (!p.content_items) return old!;
-      const content_items = p.content_items.map((i: any) => (i.id && !i.creator ? old!.content_items.find((o) => o.id === i.id)! : { ...i, id: i.id ?? ++next, ...(i.date ? { date: isoDay(i.date) } : {}), ...(i.event_id ? { event: { id: i.event_id } } : {}), ...(i.start_date ? { start_date: isoDay(i.start_date) } : {}) }));
-      return { id: p.id ?? ++next, position: p.position, background: p.background, content_items };
+      const content_items = p.content_items.map((i: any) => (i.id && !i.creator ? old!.content_items.find((o) => o.id === i.id)! : { ...i, ...(i.sticker ? { sticker: whole(i.sticker) } : {}), id: i.id ?? ++next, ...(i.date ? { date: isoDay(i.date) } : {}), ...(i.event_id ? { event: { id: i.event_id } } : {}), ...(i.start_date ? { start_date: isoDay(i.start_date) } : {}) }));
+      const kept = p.background && !('style' in p.background) && !('background' in p.background);
+      const background = kept ? (old?.background ?? null) : p.background && { ...p.background, background: p.background.background && whole(p.background.background) };
+      return { id: p.id ?? ++next, position: p.position, background, content_items };
     });
   }
 
@@ -268,7 +292,7 @@ export async function startTools(): Promise<{ h: TestHarness; client: MixbookCli
   vi.spyOn(client.fonts, 'outline').mockImplementation(async (_style, word) => ({ path: `M0 0L${word.length / 2} 0L0 -0.5Z`, whole: true }));
   // Every letter is half as wide as it is high.
   vi.spyOn(client.fonts, 'metrics').mockResolvedValue({ ascent: 0.8, descent: 0.2, width: (t) => t.length * 0.5 });
-  const registrars = [registerHealthcheckTools, registerCatalogTools, registerPhotoTools, registerProjectTools, registerCalendarTools, registerAddressTools, registerCartTools, registerOrderTools];
+  const registrars = [registerHealthcheckTools, registerCatalogTools, registerPhotoTools, registerProjectTools, registerDesignTools, registerCalendarTools, registerAddressTools, registerCartTools, registerOrderTools];
   const h = await createTestHarness((s) => registrars.forEach((register) => register(s, client)));
   return { h, client, fake };
 }
