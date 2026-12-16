@@ -1,6 +1,6 @@
 # Mixbook's APIs: what was seen (2026-12-15)
 
-From Mixbook's public JavaScript (site bundle and editor revision 46defa5b), the GraphQL operations inside the iOS app (5.11.0, build 4992), and live calls on one account with generated pictures. Everything below was seen live unless it says otherwise. Of the app's own traffic only its tracking request was recorded.
+From Mixbook's public JavaScript (site bundle and editor revision 46defa5b), the GraphQL operations inside the iOS app (5.11.0, build 4992), and live calls on one account with generated pictures. Everything below was seen live unless it says otherwise. The app's own traffic was recorded while it made a calendar (see The app).
 
 ## Two APIs, one sign-in
 
@@ -16,6 +16,16 @@ GraphQL has no page content, page save, photo delete, project delete or cart cha
 **`GET` does not mean read-only** in REST: `my/project/delete`, `my/project/update`, `my/projects/archive`, `my/order/cancel` and `my/cart/set_*` are all `GET`.
 
 Never to be used: `my/payment*`, `my/credit_cards*`, `payment_method*`, gift card orders, subscriptions, `school_campaign_preorder`, `my/account/delete_account*`, `my/order/cancel`.
+
+## The app
+
+It has no better interface than the one used here. Recorded in the iPad app on a Mac, from choosing a calendar design to the open editor:
+
+- The project is made with GraphQL `CreateProject` and `startingMonthYear`, as here, signed in with `Authorization: Bearer`.
+- For the pages it opens the website's editor inside the app: `GET /editor?pid=…&isTablet=…`, with the same bearer. From there on it is the website: cookies, `x-csrf-token`, `my/projects/:id/content` and `/configuration`, `/api/events`, `/api/layouts`.
+- `ConversionTracking` is a poll for tracking events and can be ignored.
+
+Not recorded: a save, adding an event, making a card, the cart and the sign-in in the app.
 
 ## Sign-in
 
