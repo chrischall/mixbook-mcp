@@ -6,10 +6,20 @@ summary: >-
   and edit the pages, and fill the cart.
   It stops before checkout, payment or any order.
 
-# The sign-in is read once from the user's signed-in mixbook.com tab over the ContextMint Bridge, so a hosted
-# registration also needs `runtime: fly-shared`, `bridge: true` and `bridgePortEnv: FETCHPROXY_WS_PORT`. Those are
-# registration fields, which this manifest has no place for. Every request after that comes from the server.
-# Setting MIXBOOK_SESSION as a secret skips the bridge.
+# The sign-in is read once from the user's signed-in mixbook.com tab. Every request after that comes from the server.
+# This block only asks for the bridge: the owner's registration turns it on, with `bridge: true` and
+# `bridgePortEnv: FETCHPROXY_WS_PORT`. Setting MIXBOOK_SESSION as a secret does without it.
+transport:
+  bridge: true
+  mode: optional
+  reason: >-
+    Mixbook has no API keys, and its password sign-in has a bot check. The sign-in is read once from a browser that is
+    signed in at mixbook.com, and kept.
+  origins:
+    - mixbook.com
+    - www.mixbook.com
+  unlocks: signing in from your own browser, with no password or cookie to copy
+  without: you copy two sign-in cookies from mixbook.com into MIXBOOK_SESSION
 
 identity:
   # A sign-in belongs to one person, so two callers must not share a child.

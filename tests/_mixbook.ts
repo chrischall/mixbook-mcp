@@ -3,6 +3,8 @@ import { vi } from 'vitest';
 import { createTestHarness, type TestHarness } from '@chrischall/mcp-utils/test';
 import type { Item, Page, Project } from '../src/book.js';
 import { MixbookClient } from '../src/client.js';
+import { registerAddressTools } from '../src/tools/addresses.js';
+import { registerCalendarTools } from '../src/tools/calendar.js';
 import { registerCartTools } from '../src/tools/cart.js';
 import { registerCatalogTools } from '../src/tools/catalog.js';
 import { registerHealthcheckTools } from '../src/tools/healthcheck.js';
@@ -25,6 +27,12 @@ export const textItem = (id: number, text: string, over: Partial<Item> = {}): It
 export const photoItem = (id: number, photo: number | null, over: Partial<Item> = {}): Item => ({
   id, client_id: `p${id}`, type: 'page_photo_item', rel_x: 0, rel_y: 0, rel_width: 0.6, rel_height: 0.4, photo: photo === null ? null : { id: photo }, ...over,
 });
+
+/** The days of March 2027, which begins on a Monday. A cell is 0.1 wide and 0.1 high. */
+export const monthItem = (id: number, over: Partial<Item> = {}): Item => {
+  const font = { color: 0, size: 10, bold: false, italicize: false, underline: false, alignment: 'l', font: 'Century Gothic' };
+  return { id, client_id: `m${id}`, type: 'page_month_item', rel_x: 0, rel_y: 0, rel_width: 0.7, rel_height: 0.64, month: 3, year: 2027, number_font_style: font, weekday_font_style: { ...font, bold: true }, ...over };
+};
 
 export const page = (position: number, items: Item[]): Page => ({
   id: 500 + position, position, background: { id: 900 + position, client_id: `b${position}`, rel_x: 0, rel_y: 0, rel_width: 1, rel_height: 1, background: { id: 70, urls: [{ width: 9, height: 9, url: 'https://media.mixbook.com/bg.png' }] } }, content_items: items,
@@ -66,12 +74,19 @@ const template = (id: string, rank: number, group: string, tags: string[]) => ({
 export interface Call { method: string; path: string; query: Record<string, string>; body: any; cookie: string; headers: Record<string, string> }
 type Override = (call: Call) => Response | Promise<Response> | undefined;
 
+const isoDay = (date: string): string => new Date(date).toISOString().slice(0, 10);
+
 export class FakeMixbook {
   calls: Call[] = [];
   projects = new Map<number, Project>([[11, makeProject()]]);
   archived = new Set<number>();
   photos = [21, 22];
-  cart: { project: number; product: number; quantity: number; id: number } | null = null;
+  cart: { project: number; product: number; quantity: number; id: number; envelope?: any } | null = null;
+  events = [{ id: 900, name: 'Our Anniversary', date: '2015-06-12', repeat_annually: true }];
+  // Seen live: Mixbook sends the date of 2011 for a holiday whose coming date it does not know.
+  holidays = [{ id: 12, name: 'Spring Day', date: '2027-03-17' }, { id: 1, name: "New Year's Day", date: '2028-01-01' }, { id: 2, name: 'Martin Luther King, Jr. Day', date: '2011-01-17' }];
+  addresses = [{ id: 31, full_name: 'Ann Sender', street_line_1: '1 Example Street', city: 'Springfield', region: 'Illinois', region_abbr: 'IL', postal_code: '62701', country: 'United States' }];
+  recipients = [{ ...this.addresses[0]!, id: 41, full_name: 'Bo Friend' }, { ...this.addresses[0]!, id: 42, full_name: 'Cy Friend', street_line_2: 'Apt 2' }];
   coupon: string | null = 'WELCOME';
   shipping = 1;
   orders: object[] = [];
@@ -157,7 +172,7 @@ export class FakeMixbook {
     throw new Error(`unexpected GraphQL ${op}`);
   }
 
-  private rest({ path, body, query }: Call): Response {
+  private rest({ method, path, body, query }: Call): Response {
     const project = this.projects.get(Number(/projects\/(\d+)/.exec(path)?.[1] ?? query.pid));
     if (path.endsWith('/sessions/current')) {
       return ok({ session: { id: 1, login: 'me@example.com', authenticity_token: 'fake-csrf', oauth_token: 'fake-oauth', oauth_token_secret: 'fake-secret' } });
@@ -166,8 +181,29 @@ export class FakeMixbook {
       this.photos = this.photos.filter((id) => !body.photo_ids.includes(id));
       return ok(null);
     }
+    if (path === '/api/events' && method === 'GET') return ok({ contents: this.events, count: this.events.length });
+    if (path === '/api/events') {
+      const made = { id: 900 + this.events.length, name: query['event[name]']!, date: isoDay(query['event[start_time]']!), repeat_annually: query['event[repeat_annually]'] === 'true' };
+      this.events.push(made);
+      return ok(made);
+    }
+    if (path.startsWith('/api/events/holidays/')) return ok(this.holidays.map((h) => ({ ...h, repeat_annually: false })));
+    if (path.endsWith('/addresses/list')) return ok(this.addresses);
+    if (path.endsWith('/addresses/recipients')) return ok(this.recipients);
+    if (path.endsWith('/addresses/create')) {
+      // Seen live: a recipient is saved whatever the address and `validate` say.
+      if (body.validate && !body.recipient && body.address.postal_code === '00001') return ok({ success: false, errors: { base: 'AddressInvalidOrPartiallyVerified' }, address: null });
+      if (!body.recipient && !body.address.full_name.includes(' ')) return ok({ success: false, errors: { full_name: 'must include last name.' }, address: null });
+      const address = { ...body.address, id: 50 };
+      (body.recipient ? this.recipients : this.addresses).push(address);
+      return ok({ success: true, errors: {}, address });
+    }
+    if (path === '/api/v2/products') {
+      const envelope = (id: number, width: number, cents: number, is_available = true) => ({ id, base_type_id: 150, is_available, is_out_of_stock: false, size: { width, height: 5 }, base_price_cents: cents, is_printed: cents > 0 });
+      return ok({ 'en-US': [{ id: 1, base_type_id: 1, size: { width: 7, height: 5 } }, envelope(5003, 7, 0), envelope(5103, 7, 25), envelope(5101, 5, 25)] });
+    }
     if (path.endsWith('/cart/sync_item')) {
-      this.cart = body.quantity === 0 ? null : { project: body.project_id, product: body.product_id, quantity: body.quantity, id: 77 };
+      this.cart = body.quantity === 0 ? null : { project: body.project_id, product: body.product_id, quantity: body.quantity, id: 77, envelope: body.envelope ?? this.cart?.envelope };
       return ok({});
     }
     if (path.endsWith('/cart/set_shipping_method')) this.shipping = Number(query.shipping_option_id);
@@ -180,7 +216,13 @@ export class FakeMixbook {
       for (const id of body.photo_ids) if (this.photos.includes(id)) project.photos.push({ id, width: 1000, height: 2000 });
     }
     if (path.endsWith('/autofill')) return ok({ variations: [{ pages: this.laidOut(project) }] });
-    if (path === `/api/projects/${project.id}`) this.save(project, body.project);
+    if (path === `/api/projects/${project.id}`) {
+      // Seen live: an event item sent with both the event it was read with and a date in the saved form is a server error.
+      if (body.project.pages.some((p: Page) => p.content_items?.some((i) => i.event && i.date))) return json({ error: 'Application Error!' }, 500);
+      // Seen live: so is a page whose first item stays a text in the old format.
+      if (body.project.pages.some((p: Page) => p.content_items?.[0] && !p.content_items[0].text_document && project.pages.some((o) => o.content_items.some((i) => i.id === p.content_items[0]!.id && i.text && !i.text_document)))) return json({ error: 'Application Error!' }, 500);
+      this.save(project, body.project);
+    }
     return ok({});
   }
 
@@ -201,14 +243,16 @@ export class FakeMixbook {
     project.pages = saved.pages.map((p): Page => {
       const old = project.pages.find((o) => o.id === p.id);
       if (!p.content_items) return old!;
-      const content_items = p.content_items.map((i: any) => (i.id && !i.creator ? old!.content_items.find((o) => o.id === i.id)! : { ...i, id: i.id ?? ++next }));
+      const content_items = p.content_items.map((i: any) => (i.id && !i.creator ? old!.content_items.find((o) => o.id === i.id)! : { ...i, id: i.id ?? ++next, ...(i.date ? { date: isoDay(i.date) } : {}), ...(i.event_id ? { event: { id: i.event_id } } : {}), ...(i.start_date ? { start_date: isoDay(i.start_date) } : {}) }));
       return { id: p.id ?? ++next, position: p.position, background: p.background, content_items };
     });
   }
 
   private cartReply(c: NonNullable<FakeMixbook['cart']>) {
+    const printed = c.envelope?.product_id === 5103 ? (c.envelope.recipient_address_ids?.length ?? c.quantity) : 0;
+    const sub_items = c.envelope && [{ product_id: 5003, quantity: c.quantity - printed, total_price_cents: 0 }, { product_id: 5103, quantity: printed, total_price_cents: printed * 25 }];
     return {
-      items: [{ id: c.id, product_id: c.product, project: { id: c.project, name: this.projects.get(c.project)!.name, pages_count: 20 }, quantity: c.quantity, total_price_cents: 4657 * c.quantity, discounted_price_cents: 2794 * c.quantity }],
+      items: [{ id: c.id, product_id: c.product, project: { id: c.project, name: this.projects.get(c.project)!.name, pages_count: 20 }, quantity: c.quantity, sub_items, total_price_cents: 4657 * c.quantity, discounted_price_cents: 2794 * c.quantity }],
       shipping: { options: [1, 11].map((id) => ({ id, name: id === 1 ? 'Standard' : 'Budget', is_selected: this.shipping === id, expected_delivery_phrase: 'by Dec 24', price_cents: 999 })) },
       coupon: this.coupon && { code: this.coupon, amount_cents: 1863, errors: [], banner_html: '<b>Sale</b>' },
       bill: { subtotal_cents: 2794, shipping_cents: 999, total_cents: 4176, currency: 'usd', tax: { amount_cents: 383 } },
@@ -224,7 +268,7 @@ export async function startTools(): Promise<{ h: TestHarness; client: MixbookCli
   vi.spyOn(client.fonts, 'outline').mockImplementation(async (_style, word) => ({ path: `M0 0L${word.length / 2} 0L0 -0.5Z`, whole: true }));
   // Every letter is half as wide as it is high.
   vi.spyOn(client.fonts, 'metrics').mockResolvedValue({ ascent: 0.8, descent: 0.2, width: (t) => t.length * 0.5 });
-  const registrars = [registerHealthcheckTools, registerCatalogTools, registerPhotoTools, registerProjectTools, registerCartTools, registerOrderTools];
+  const registrars = [registerHealthcheckTools, registerCatalogTools, registerPhotoTools, registerProjectTools, registerCalendarTools, registerAddressTools, registerCartTools, registerOrderTools];
   const h = await createTestHarness((s) => registrars.forEach((register) => register(s, client)));
   return { h, client, fake };
 }

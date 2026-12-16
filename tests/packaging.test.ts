@@ -38,6 +38,12 @@ it('every place that lists the settings lists the same ones', () => {
   for (const { name } of parse(read('mint.yaml')).env) expect(names).toContain(name);
 });
 
+it('asks the host for the browser bridge in the block the host reads', () => {
+  const { transport } = parse(read('mint.yaml'));
+  expect(transport).toMatchObject({ bridge: true, mode: 'optional', origins: ['mixbook.com', 'www.mixbook.com'] });
+  for (const phrase of [transport.reason, transport.unlocks, transport.without]) expect(phrase).toEqual(expect.any(String));
+});
+
 it('every tool has complete, consistent annotations', () => {
   expect(annotationProblems(tools)).toEqual([]);
 });
@@ -46,7 +52,7 @@ it('every tool but the healthcheck carries a family hint', () => {
   expectMintHintContract(tools, { prefix: 'mixbook', domain: 'family' });
   const { byIntent } = mintHintReport(tools, { prefix: 'mixbook', domain: 'family' });
   expect([...byIntent.lookup!].sort()).toEqual(
-    ['get_cart', 'get_project', 'list_orders', 'list_photos', 'list_products', 'list_projects', 'search_themes', 'show_pages'].map((t) => `mixbook_${t}`),
+    ['get_cart', 'get_project', 'list_addresses', 'list_events', 'list_orders', 'list_photos', 'list_products', 'list_projects', 'search_themes', 'show_pages'].map((t) => `mixbook_${t}`),
   );
 });
 

@@ -1,5 +1,7 @@
 import { CONFIRM_FLOW_SENTENCE, CONFIRM_INJECTION_RULE, McpToolError, mintMeta } from '@chrischall/mcp-utils';
 import { z } from 'zod';
+import { finishCalendar } from '../calendar.js';
+import { editItemsBody, type Item, type Page, type Photo, type Project } from '../book.js';
 import type { MixbookClient } from '../client.js';
 
 /** A refusal the user can act on: what went wrong, and what to do about it. */
@@ -29,4 +31,22 @@ export const dataUrl = (bytes: Uint8Array): string => `data:${mimeOf(bytes)};bas
 export async function pictures(client: MixbookClient, urls: Array<string | null | undefined>) {
   const loaded = await Promise.all(urls.map(async (url) => (url ? client.image(url).catch(() => undefined) : undefined)));
   return loaded.filter((p) => p !== undefined).map(imageContent);
+}
+
+/** Save changed and added items and pages. A calendar that Mixbook left unfinished is finished with it. */
+export const saveEdit = (client: MixbookClient, project: Project, edit: { changes: Map<Item, object>; added?: Page[]; lists?: Map<Page, Item[]> }): Promise<void> => {
+  const { changes, lists } = finishCalendar(project, edit);
+  return client.saveProject(project.id, editItemsBody(project, changes, edit.added, lists));
+};
+
+/** A photo of the project, which is added to it first if it is only on the account. */
+export async function withPhoto(client: MixbookClient, project: Project, photoId: string): Promise<{ project: Project; photo: Photo }> {
+  const photoIn = (p: Project) => p.photos.find(({ id }) => String(id) === photoId);
+  if (!photoIn(project)) {
+    await client.call('addPhotos', { id: project.id, body: { photo_ids: [Number(photoId)] } });
+    project = await client.project(String(project.id));
+  }
+  const photo = photoIn(project);
+  if (!photo) throw refuse(`photo ${photoId} is not on this account`, 'mixbook_list_photos has the ids.');
+  return { project, photo };
 }

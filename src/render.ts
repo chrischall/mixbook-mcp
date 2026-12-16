@@ -2,6 +2,7 @@
 //
 // Mixbook only draws the front cover as a picture. Its editor draws every other page in the browser, as SVG, from the
 // project's content. This follows the same rules (editor revision 46defa5b), so that a page can be looked at.
+import { DAY_EVENT, WEEKDAYS_HEIGHT, daysOf, onDay } from './calendar.js';
 import type { Asset, Item, ItemStyle, Page, PathCommand, Project } from './book.js';
 import type { FontLibrary } from './fonts.js';
 import { styledWords, type TextStyle } from './text.js';
@@ -16,8 +17,6 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const RECTANGLE: PathCommand[] = [[0, 0], [1, 0], [1, 1], [0, 1]].map((data, i) => ({ type: i === 0 ? 1 : 2, data }));
 const NOT_DRAWN: Record<string, string> = {
   page_logo_item: 'the Mixbook logo',
-  page_month_photo_item: 'a photo in the calendar grid',
-  page_event_text_item: 'an event in the calendar grid',
   page_address_item: 'the address',
   page_map_item: 'a map',
 };
@@ -50,6 +49,8 @@ function roundedPath(w: number, h: number, percent: number): string {
   return `M0 ${r}${arc(r, 0)}L${w - r} 0${arc(w, r)}L${w} ${h - r}${arc(w - r, h)}L${r} ${h}${arc(0, h - r)}Z`;
 }
 
+const isText = (item: Item): boolean => item.type === 'page_text_item' || item.type === DAY_EVENT;
+
 /** The smallest copy of a picture that is sharp enough. */
 export function bestCopy(asset: Asset, pixels: number): string | undefined {
   const copies = [...(asset.urls ?? [])].filter((c) => c.url).sort((a, b) => a.width - b.width);
@@ -78,12 +79,6 @@ const gridStyle = (saved: unknown): TextStyle => {
   const { font, bold, italicize, size, color: rgb } = saved as { font: string; bold: boolean; italicize: boolean; size: number; color: number };
   return { family: font, weight: bold ? 700 : 400, italic: italicize, size, color: color(rgb), lineHeight: 1, align: 'left' };
 };
-
-/** The days of a month and the cells they are in. */
-function daysOf(year: number, month: number) {
-  const before = new Date(Date.UTC(year, month - 1)).getUTCDay();
-  return Array.from({ length: new Date(Date.UTC(year, month, 0)).getUTCDate() }, (_, i) => ({ day: i + 1, column: (before + i) % 7, row: Math.floor((before + i) / 7) }));
-}
 
 /** Draw one page, as it would print. */
 export async function drawPage(project: Project, page: Page, { fonts, picture, pixels }: Context): Promise<Drawing> {
@@ -139,10 +134,17 @@ export async function drawPage(project: Project, page: Page, { fonts, picture, p
   async function monthGrid(item: Item, w: number, h: number): Promise<string> {
     const [year, month] = [Number(item.year), Number(item.month)];
     const [days, names] = [gridStyle(item.number_font_style), gridStyle(item.weekday_font_style)];
-    const [head, pad] = [0.04 * UNIT, 0.0075 * UNIT];
+    const [head, pad] = [WEEKDAYS_HEIGHT * UNIT, 0.0075 * UNIT];
     const [cellW, cellH] = [w / 7, (h - head) / 6];
     const em = (style: TextStyle) => (style.size / POINTS_PER_UNIT) * UNIT;
     const drawn: Array<string | Promise<string>> = [`<rect width="${w}" height="${h}" fill="#fff" opacity="0.6"/>`];
+    // What is on the days lies under their numbers.
+    const photoDays = new Set(page.content_items.map((i) => i.start_date));
+    for (const own of page.content_items.filter(onDay)) {
+      // The white behind an event only sets it off from a photo.
+      const shown = own.type === DAY_EVENT && !photoDays.has(own.date) ? { ...own, style: { ...own.style, fill_alpha: 0 } } : own;
+      drawn.push(draw(shown, w / 2 - item.rel_x * UNIT, h / 2 - item.rel_y * UNIT));
+    }
     WEEKDAYS.forEach((day, i) => drawn.push(letters(day, names, (i + 0.5) * cellW, head / 2 + em(days) / 3, 0.5)));
     for (const { day, column, row } of daysOf(year, month)) {
       drawn.push(letters(String(day), days, (column + 1) * cellW - pad, row * cellH + pad + head + (3 * em(days)) / 4, 1));
@@ -167,8 +169,8 @@ export async function drawPage(project: Project, page: Page, { fonts, picture, p
 
   async function content(item: Item, w: number, h: number): Promise<string> {
     if (item.type === 'page_month_item') return monthGrid(item, w, h);
-    if (item.type === 'page_text_item') return item.text_document ? text(item) : '';
-    if (item.type === 'page_photo_item') {
+    if (isText(item)) return item.text_document ? text(item) : '';
+    if (item.type === 'page_photo_item' || onDay(item)) {
       const photo = project.photos.find((p) => p.id === item.photo?.id);
       return photo ? image(photo, item, w, h) : rect(w, h, '#d9d9d9');
     }
@@ -176,7 +178,8 @@ export async function drawPage(project: Project, page: Page, { fonts, picture, p
     return asset ? image(asset, item, w, h) : '';
   }
 
-  async function draw(item: Item): Promise<string> {
+  /** `centerX` and `centerY` are where the center of the page is. */
+  async function draw(item: Item, centerX = pageW / 2, centerY = pageH / 2): Promise<string> {
     const left = NOT_DRAWN[item.type];
     if (left) {
       missing.add(left);
@@ -192,7 +195,7 @@ export async function drawPage(project: Project, page: Page, { fonts, picture, p
     const [cw, ch] = [w - 2 * inset, h - 2 * inset];
     let inside = await content(item, w, h);
     if (style.fill_alpha) inside = rect(cw, ch, color(style.fill_color, style.fill_alpha)) + inside;
-    if (item.type !== 'page_text_item' && item.type !== 'page_month_item') {
+    if (!isText(item) && item.type !== 'page_month_item') {
       const id = `c${ids++}`;
       const clip = round ? roundedPath(cw, ch, round - border / 50) : shapePath(shape, cw, ch);
       inside = `<clipPath id="${id}"><path d="${clip}"/></clipPath><g clip-path="url(#${id})">${inside}</g>`;
@@ -202,7 +205,7 @@ export async function drawPage(project: Project, page: Page, { fonts, picture, p
       const line = round ? roundedPath(w - border, h - border, round) : shapePath(shape, w - border, h - border);
       inside += `<path transform="translate(${border / 2} ${border / 2})" d="${line}" fill="none" stroke="${color(style.border_color)}" stroke-width="${border + 10}" stroke-linecap="square"/>`;
     }
-    const [x, y] = [pageW / 2 + (item.rel_x - item.rel_width / 2) * UNIT, pageH / 2 + (item.rel_y - item.rel_height / 2) * UNIT];
+    const [x, y] = [centerX + (item.rel_x - item.rel_width / 2) * UNIT, centerY + (item.rel_y - item.rel_height / 2) * UNIT];
     const placed = `<g opacity="${style.transparency_alpha ?? 1}" transform="translate(${x} ${y}) rotate(${item.rotation ?? 0})">${inside}</g>`;
     return shadow(style, placed);
   }
@@ -222,7 +225,7 @@ export async function drawPage(project: Project, page: Page, { fonts, picture, p
 
   const background = page.background && ({ ...page.background, type: 'page_background_item' } as Item);
   // Foil is printed last, so it is always on top.
-  const items = [...page.content_items].sort((a, b) => Number(a.sticker?.is_foil ?? false) - Number(b.sticker?.is_foil ?? false));
+  const items = page.content_items.filter((i) => !onDay(i)).sort((a, b) => Number(a.sticker?.is_foil ?? false) - Number(b.sticker?.is_foil ?? false));
   const layers: string[] = [];
   for (const item of background ? [background, ...items] : items) layers.push(await draw(item));
   return {

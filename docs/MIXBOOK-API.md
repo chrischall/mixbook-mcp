@@ -1,6 +1,6 @@
 # Mixbook's APIs: what was seen (2026-12-15)
 
-From Mixbook's public JavaScript (site bundle and editor revision 46defa5b), the GraphQL operations inside the iOS app (5.11.0, build 4992), and live calls on one account with generated pictures. Everything below was seen live unless it says otherwise. The app's own traffic was never recorded.
+From Mixbook's public JavaScript (site bundle and editor revision 46defa5b), the GraphQL operations inside the iOS app (5.11.0, build 4992), and live calls on one account with generated pictures. Everything below was seen live unless it says otherwise. Of the app's own traffic only its tracking request was recorded.
 
 ## Two APIs, one sign-in
 
@@ -42,9 +42,34 @@ A picture across two pages is two items, one on each page, that name each other 
 
 A project id that does not exist is a 404. `archiveProject` and `restoreProject` undo each other, and the `ALL` filter lists archived projects too. After REST `my/project/delete`, a restore fails: it is permanent.
 
+## Calendars
+
+`createProject` takes `startingMonthYear: "March 2027"`. The new calendar is not finished until the editor opens it, or `finishCalendar` in `src/calendar.ts` does the same:
+
+- A month that the design has no page for (January and February of 2028 in a calendar from March 2027, and all of them in some old designs) has no `page_month_item`. The editor adds one: 0.5625 in from the sides, 1 in from the top (14/11 in when the page is 14 in wide or more), 0.75 in from the bottom, Century Gothic 10.
+- The texts Mixbook fills in (`variable="…calendarMonth…"` in the document) have the year of the first month on every page.
+- The editor also adds Mixbook's logo. This server does not.
+
+**Events** are saved on the account. `POST /api/events?event[name]=&event[start_time]=Sun, 14 Mar 2027 00:00:00 GMT&event[repeat_annually]=` makes one; `GET /api/events?offset=&limit=` lists them. `GET /api/events/holidays/:year/:month` has the holidays of the year from that month. **Some come with their date in 2011**, because Mixbook does not know the coming one (Martin Luther King Day, Presidents' Day, Ash Wednesday and Ramadan for a calendar from March 2027), so those are never placed.
+
+**On a day**, an event is a `page_event_text_item` (`event_id`, `date`) and a photo a `page_month_photo_item` (`start_date`), after the grid in the list: photos, then events. Dates are sent like `Wed, 17 Mar 2027 00:00:00 GMT` and come back as `2027-03-17`. The first event stands at the foot of the day's cell and the next ones on top of it. An event sent back with the `event` object it was read with and a changed place is a 500; without that object it is saved.
+
+## Cards and envelopes
+
+A card's envelope is a part of its cart item: `sync_item` with `envelope: {product_id, styles: {font: {family_name, color}, format: "Standard"}, return_address_enabled: "on", return_address_id, recipient_address_enabled: "on", recipient_address_ids}`. Only `GET /api/v2/products` lists envelopes (`base_type_id` 150): blank ones (5000 to 5004) are free, printed ones (5100 to 5104) were 25 cents each, in the sizes of the cards.
+
+- Every recipient gets a printed envelope; the cards left over get a blank one, without a return address. With only a return address, all of them are printed.
+- `sync_item` without `envelope` keeps what is there. `{product_id}` of a blank one takes the printing off.
+- **Mixbook accepts a recipient that does not exist and an envelope of the wrong size**, so `mixbook_add_to_cart` checks both.
+
+Addresses: `my/addresses/recipients` and `my/addresses/list` (the user's own). An envelope takes either for either. `my/addresses/create` with `validate: true` refuses an address that does not exist, with a 200, `success: false` and `errors.base: "AddressInvalidOrPartiallyVerified"`. **With `recipient: true` it checks nothing** and saves 99999 Nowhere Blvd.
+
 ## Text
 
+
 A text prints from `text_document.flow`, the position of every word. Text saved without it does not print. One page unit is the page's shorter side, an em is the font size / 576, and each side has 3 points of padding. The line breaks and positions `src/text.ts` works out were the same as in 34 layouts saved by Mixbook (largest baseline difference 0.0015). The fonts are at `https://mixbook.s3.amazonaws.com/html-fonts/current/`.
+
+Old designs have texts with no `text_document`, only `text` in the markup of the Flash editor (`<P ALIGN="LEFT"><FONT FACE="Trebuchet MS" SIZE="20">JUNE</FONT></P>`). `src/old-text.ts` converts them as the editor does. **A saved page whose first item is such a text, sent by its id only, is a 500**, so that one is sent converted.
 
 ## Products
 

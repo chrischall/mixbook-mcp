@@ -4,7 +4,7 @@
 // New items carry a fresh client id and no `id`; sending the `id: null` that autofill returns is a server error.
 import { randomUUID } from 'node:crypto';
 import { McpToolError } from '@chrischall/mcp-utils';
-import { readStyle, readText, type TextDocument } from './text.js';
+import type { TextDocument } from './text.js';
 
 type Json = Record<string, unknown>;
 
@@ -29,6 +29,7 @@ export interface PathCommand {
 
 /** Lengths are in page units, colors are 0xRRGGBB and alphas run from 0 to 1. */
 export interface ItemStyle {
+  border_alpha?: number;
   border_thickness?: number;
   border_color?: number;
   fill_color?: number;
@@ -54,6 +55,8 @@ export interface Item extends Json {
   rel_x: number;
   rel_y: number;
   text_document?: TextDocument | null;
+  /** Set here, not by Mixbook: it still has this text in the old format only. */
+  is_old_text?: boolean;
   photo?: { id: number } | null;
   sticker?: Asset | null;
   background?: Asset | null;
@@ -70,6 +73,10 @@ export interface Item extends Json {
   image_height?: number | null;
   image_rotation?: number | null;
   is_flipped?: boolean | null;
+  /** An event or a photo on a day of a calendar. */
+  event_id?: number;
+  date?: string;
+  start_date?: string;
   background_alpha?: number | null;
   effects?: Array<{ color_matrix?: string | null; saturation?: number; luminance?: number; contrast?: number; color?: unknown; tint_percentage?: number }> | null;
 }
@@ -102,7 +109,7 @@ const NAMES: Record<string, string> = {
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** A calendar numbers its pages by month, year and side: -1272 is January 2027, the side with the days. */
-const calendarPage = (position: number) =>
+export const calendarPage = (position: number) =>
   position < -1000 ? { month: Math.floor(-position / 1000), year: 2000 + (Math.floor(-position / 10) % 100), days: -position % 10 === 2 } : undefined;
 
 /** What a page is called: "front cover", "page 3", "January 2027 picture". The tools take these names too. */
@@ -113,8 +120,7 @@ export function pageName(position: number): string {
 }
 
 const isSlot = (item: Item): boolean => item.type === 'page_photo_item';
-const isText = (item: Item): boolean => item.type === 'page_text_item' && Boolean(item.text_document);
-const round = (n: number): number => Math.round(n * 1000) / 1000;
+export const isText = (item: Item): boolean => item.type === 'page_text_item' && Boolean(item.text_document);
 
 /** Front cover, what is inside, back cover, then the spine and jacket. */
 function order({ position }: Page): number {
@@ -124,27 +130,6 @@ function order({ position }: Page): number {
   return position === -1 ? 0 : position <= -6 ? -position / 10 : 100_000 - position;
 }
 export const inOrder = (pages: Page[]): Page[] => [...pages].sort((a, b) => order(a) - order(b));
-
-/** The texts and photo slots of each page, without the geometry nobody asks for. */
-export function outlineBook(project: Project) {
-  const slots = new Set(photoSlots(project));
-  return inOrder(project.pages)
-    .map((page) => ({
-      page: pageName(page.position),
-      texts: page.content_items.filter(isText).map((item) => {
-        const doc = item.text_document!.doc;
-        const style = readStyle(doc);
-        return { item_id: item.id, text: readText(doc), font: style.family, size: style.size };
-      }),
-      photo_slots: page.content_items.filter((i) => slots.has(i)).map((item) => ({
-        item_id: item.id,
-        photo_id: item.photo?.id ?? null,
-        shape: round(item.rel_width / item.rel_height),
-        ...(item.related_item_id ? { across_two_pages: true } : {}),
-      })),
-    }))
-    .filter((p) => p.texts.length + p.photo_slots.length > 0);
-}
 
 /** The numbered pages of a book; a calendar, card or print has only named ones, and all of them count. */
 export const insidePages = (project: Project): Page[] => {
@@ -164,7 +149,8 @@ export function photoSlots(project: Project): Item[] {
 
 /** The photos of a project that are on none of its pages. */
 export function unplacedPhotos(project: Project): Photo[] {
-  const placed = new Set(photoSlots(project).map((s) => s.photo?.id));
+  // The slots, and the photos on the days of a calendar.
+  const placed = new Set(project.pages.flatMap((p) => p.content_items.map((i) => i.photo?.id)));
   return project.photos.filter((p) => !placed.has(p.id));
 }
 
@@ -229,17 +215,26 @@ function saveBody(project: Project, pages: Json[], used: Page[], trigger: string
   };
 }
 
-/** A save that changes some items, may add pages, and leaves the rest of the project alone. */
-export function editItemsBody(project: Project, changes: Map<Item, object>, added: Page[] = []): Json {
+/**
+ * A save that changes some items, may add pages, and leaves the rest of the project alone. `lists` has the items of the
+ * pages that gain or lose some: one without an id is new, and one left out is taken off.
+ */
+export function editItemsBody(project: Project, changes: Map<Item, object>, added: Page[] = [], lists: Map<Page, Item[]> = new Map()): Json {
   const creator = only(project.creator);
   const pages = project.pages.map((p): Json => {
-    if (!p.content_items.some((i) => changes.has(i))) return keepPage(p);
+    if (!lists.has(p) && !p.content_items.some((i) => changes.has(i))) return keepPage(p);
+    const saved = (i: Item, at: number): Json => {
+      if (i.id === null) return newItem(i, creator);
+      // Mixbook answers an error for a page whose first item is a text it still has in the old format.
+      const { is_old_text, ...item } = i;
+      return changes.has(i) || (is_old_text && at === 0) ? { ...item, creator, ...changes.get(i) } : { id: i.id, client_id: i.client_id, type: i.type };
+    };
     return {
       ...keepPage(p),
       position: p.position,
       creator,
       background: p.background && { id: p.background.id, client_id: p.background.client_id },
-      content_items: p.content_items.map((i) => (changes.has(i) ? { ...i, creator, ...changes.get(i) } : { id: i.id, client_id: i.client_id, type: i.type })),
+      content_items: (lists.get(p) ?? p.content_items).map(saved),
     };
   });
   return saveBody(project, [...pages, ...added.map((p) => newPage(p, creator))], added, 'autosave');
@@ -315,7 +310,7 @@ export function extraPages(project: Project, photos: Photo[], most: number): { a
 
 /** An item as autofill returned it, ready to be saved as a new one. */
 function newItem(item: Json, creator: { id: number }): Json {
-  const { id: _id, style, logo, ...rest } = item as Json & { style?: Json; logo?: { id: number } };
+  const { id: _id, is_old_text: _old, style, logo, ...rest } = item as Json & { style?: Json; logo?: { id: number } };
   const made: Json = { ...rest, client_id: randomUUID(), creator };
   if (style) {
     const { id: _styleId, shape, ...look } = style as Json & { shape?: { id: number } };

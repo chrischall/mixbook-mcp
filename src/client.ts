@@ -14,6 +14,8 @@ import {
 import { GRAPHQL, GRAPHQL_URL, MEDIA_HOST, REST_URL, UPLOAD_URL, endpoint, type GraphqlName, type RestName } from './api.js';
 import type { Page, Project } from './book.js';
 import { FontLibrary } from './fonts.js';
+import { modernDoc } from './old-text.js';
+import { flowOf } from './text.js';
 import {
   captureFromBrowser,
   bridgeDisabled,
@@ -68,6 +70,8 @@ interface SignedIn {
 export interface CallOptions {
   /** Fills `:id` in the path. */
   id?: number | string;
+  /** Fills the other names in the path. */
+  params?: Record<string, number>;
   query?: Record<string, string | number>;
   body?: unknown;
 }
@@ -88,7 +92,7 @@ export interface UploadedPhoto {
 export class MixbookClient {
   readonly fonts = new FontLibrary();
   private signedIn: Promise<SignedIn> | undefined;
-  private readonly catalog = new Map<GraphqlName, { at: number; data: Promise<unknown> }>();
+  private readonly catalog = new Map<string, { at: number; data: Promise<unknown> }>();
 
   /** Call one REST endpoint and return its `data`. */
   call<T = unknown>(name: RestName, options: CallOptions = {}): Promise<T> {
@@ -129,9 +133,18 @@ export class MixbookClient {
 
   /** A large list that rarely changes, kept for six hours. */
   cached<T>(name: 'products' | 'themes'): Promise<T> {
+    return this.keep(name, () => this.query<T>(name));
+  }
+
+  /** Everything the US store sells, as the website lists it. */
+  storeProducts<T>(): Promise<T[]> {
+    return this.keep('storeProducts', async () => (await this.call<{ 'en-US': T[] }>('storeProducts'))['en-US']);
+  }
+
+  private keep<T>(name: string, load: () => Promise<T>): Promise<T> {
     const held = this.catalog.get(name);
     if (held && Date.now() - held.at < CATALOG_TTL_MS) return held.data as Promise<T>;
-    const data = this.query<T>(name);
+    const data = load();
     this.catalog.set(name, { at: Date.now(), data });
     data.catch(() => this.catalog.delete(name));
     return data;
@@ -146,6 +159,7 @@ export class MixbookClient {
   async project(id: string): Promise<Project> {
     const data = await this.call<{ project?: Project } | null>('projectContent', { id, query: { view_key: '' } });
     if (!data?.project) throw new MixbookApiError(404, `there is no project ${id}`, 'mixbook_list_projects has the ids.');
+    await this.modernize(data.project.pages);
     return data.project;
   }
 
@@ -154,7 +168,22 @@ export class MixbookClient {
     const data = await this.call<{ variations?: Array<{ pages?: Page[] }> }>('autofill', { id, body: {} });
     const pages = data?.variations?.[0]?.pages;
     if (!pages?.length) throw new MixbookApiError(200, 'Mixbook returned no layout for these photos', 'Check that the project has photos.');
+    await this.modernize(pages);
     return pages;
+  }
+
+  /** Give the texts that only have the old format the document that the editor would. */
+  private async modernize(pages: Page[]): Promise<void> {
+    for (const item of pages.flatMap((p) => p.content_items)) {
+      if (item.type !== 'page_text_item' || item.text_document || typeof item.text !== 'string' || !item.text) continue;
+      const doc = modernDoc(item.text);
+      try {
+        const flow = await flowOf(doc, (style, text) => this.fonts.metrics(style, text), item.rel_width);
+        Object.assign(item, { text_document: { doc, flow }, is_old_text: true });
+      } catch {
+        // Its font lacks a character or could not be read. The text stays as Mixbook has it.
+      }
+    }
   }
 
   async saveProject(id: number, body: unknown): Promise<void> {
@@ -248,9 +277,9 @@ export class MixbookClient {
 
   // ── requests ──────────────────────────────────────────────────────────────
 
-  private async send(name: RestName, { id, query, body }: CallOptions, who: Pick<SignedIn, 'jar'> & Partial<SignedIn>): Promise<Reply> {
+  private async send(name: RestName, { id, params, query, body }: CallOptions, who: Pick<SignedIn, 'jar'> & Partial<SignedIn>): Promise<Reply> {
     const { method, path, write, timeoutMs } = endpoint(name);
-    const url = new URL(REST_URL + path.replace(':id', encodeURIComponent(String(id))));
+    const url = new URL(REST_URL + path.replace(/:(\w+)/g, (_, key: string) => encodeURIComponent(String({ id, ...params }[key]))));
     for (const [key, value] of Object.entries(query ?? {})) url.searchParams.set(key, String(value));
     const headers: Record<string, string> = { accept: 'application/json', cookie: who.jar.header() };
     if (who.session) headers['x-csrf-token'] = who.session.authenticity_token;
@@ -300,7 +329,8 @@ export class MixbookClient {
     if (reply.status !== 200 && reply.status !== 201) throw this.failure(name, reply, who, secrets);
     const data = body?.data;
     if (data && typeof data === 'object' && (data as { success?: unknown }).success === false) {
-      throw new MixbookApiError(reply.status, `Mixbook refused this request (${name})`);
+      const said = Object.entries(Object((data as { errors?: unknown }).errors) as object).map(([field, message]) => `${field}: ${message}`);
+      throw new MixbookApiError(reply.status, `Mixbook refused this request (${name})${said.length ? `: ${this.clean(said.join('; '), who)}` : ''}`);
     }
     return data as T;
   }

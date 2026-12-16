@@ -2,8 +2,9 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { confirmTokenParam, confirmWrite, minifiedResult } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import { insidePages, photoSlots } from '../book.js';
-import { findProduct } from '../catalog.js';
+import { findProduct, type Product } from '../catalog.js';
 import type { MixbookClient } from '../client.js';
+import { ENVELOPE_COLORS, ENVELOPE_FONTS, addressesOf, envelopeFor, isPrinted } from '../envelopes.js';
 import { CONFIRMED, DESTROY, EDIT, READ, familyMeta, idArg, refuse, usd } from './_shared.js';
 
 // The cart, up to the total. Checkout, payment and ordering are not in src/api.ts, so nothing here can reach them.
@@ -16,12 +17,60 @@ interface Cart {
     quantity: number;
     total_price_cents: number;
     discounted_price_cents: number;
+    /** The envelopes of a card. Their price is not in the card's. */
+    sub_items?: Array<{ product_id: number; quantity: number; total_price_cents: number }> | null;
   }>;
   shipping?: {
     options: Array<{ id: number; name: string; is_selected: boolean; expected_delivery_phrase: string; price_cents: number }>;
   } | null;
   coupon?: { code: string; amount_cents: number; errors: unknown[] } | null;
   bill?: { subtotal_cents: number; shipping_cents: number; total_cents: number; currency: string; tax?: { amount_cents: number } | null } | null;
+}
+
+const envelopesArg = z.object({
+  recipient_ids: z.array(idArg).max(250).default([]).describe('One address_id for each printed envelope, at most one for each card.'),
+  return_address_id: idArg.optional().describe('Printed on the envelopes of the recipients, or on all of them when there are no recipient_ids.'),
+  font: z.enum(ENVELOPE_FONTS).default(ENVELOPE_FONTS[0]),
+  color: z.enum(ENVELOPE_COLORS).default(ENVELOPE_COLORS[0]),
+});
+
+/** What the cart is sent for the envelopes of a card, and what the user is asked about them. Mixbook checks none of it. */
+async function planEnvelopes(client: MixbookClient, product: Product, quantity: number, wanted: z.output<typeof envelopesArg>) {
+  if (product.type !== 'card') throw refuse('only cards come with envelopes', 'Leave envelopes out.');
+  const { recipient_ids, return_address_id, font, color } = wanted;
+  const printed = recipient_ids.length > 0 || return_address_id !== undefined;
+  const envelope = await envelopeFor(client, product.size, printed);
+  if (!envelope) throw refuse(`Mixbook has no ${printed ? 'printed' : 'blank'} envelope for the ${product.name} now`, 'Leave envelopes out.');
+  if (!printed) return { body: { product_id: envelope.id }, asked: { printed_envelopes: 0 } };
+
+  const { recipients, own } = await addressesOf(client);
+  const find = (id: string) => [...recipients, ...own].find((a) => String(a.id) === id);
+  const missing = [...recipient_ids, ...(return_address_id ? [return_address_id] : [])].filter((id) => !find(id));
+  if (missing.length) throw refuse(`there is no address ${missing.join(', ')}`, 'mixbook_list_addresses has the ids, and mixbook_add_address saves a new one.');
+  if (new Set(recipient_ids).size < recipient_ids.length) throw refuse('the list has the same recipient twice', 'Give each address_id once.');
+  if (recipient_ids.length > quantity) throw refuse(`there are ${recipient_ids.length} recipients and only ${quantity} cards`, 'Raise the quantity.');
+  const count = recipient_ids.length || quantity;
+  return {
+    body: {
+      product_id: envelope.id,
+      styles: { font: { family_name: font, color }, format: 'Standard' },
+      ...(return_address_id ? { return_address_enabled: 'on', return_address_id: Number(return_address_id) } : {}),
+      ...(recipient_ids.length ? { recipient_address_enabled: 'on', recipient_address_ids: recipient_ids.map(Number) } : {}),
+    },
+    asked: {
+      printed_envelopes: count,
+      envelopes_usd: usd(count * envelope.base_price_cents),
+      ...(recipient_ids.length ? { recipients: recipient_ids.map((id) => find(id)!.full_name) } : {}),
+      ...(return_address_id ? { return_address: find(return_address_id)!.full_name } : {}),
+      ...(count < quantity ? { note: `${quantity - count} cards get a blank envelope, without a return address.` } : {}),
+    },
+  };
+}
+
+function printedEnvelopes({ sub_items }: Cart['items'][number]) {
+  const printed = (sub_items ?? []).filter((s) => isPrinted(s.product_id) && s.quantity > 0);
+  const sum = (key: 'quantity' | 'total_price_cents') => printed.reduce((total, s) => total + s[key], 0);
+  return printed.length ? { printed_envelopes: sum('quantity'), printed_envelopes_usd: usd(sum('total_price_cents')) } : {};
 }
 
 const NOT_ORDERED = 'Nothing is ordered. This server cannot check out; do that on mixbook.com.';
@@ -43,6 +92,7 @@ const describeCart = (cart: Cart | undefined) =>
           quantity: i.quantity,
           price_usd: usd(i.total_price_cents),
           after_coupon_usd: usd(i.discounted_price_cents),
+          ...printedEnvelopes(i),
         })),
         coupon: cart.coupon && { code: cart.coupon.code, saves_usd: usd(cart.coupon.amount_cents) },
         shipping: (cart.shipping?.options ?? []).map((o) => ({
@@ -88,12 +138,13 @@ export function registerCartTools(server: McpServer, client: MixbookClient): voi
       inputSchema: z.object({
         project_id: idArg.describe('The project_id from mixbook_list_projects or mixbook_create_project.'),
         quantity: z.number().int().min(1).max(1000).default(1).describe('How many copies. Cards are sold only in the quantities of their price list, such as 25.'),
+        envelopes: envelopesArg.optional().describe('Cards only, at extra cost: print addresses on the envelopes. {} goes back to blank ones. Left out, a card that is in the cart keeps what it has.'),
         confirmToken: confirmTokenParam,
       }),
       annotations: EDIT,
       _meta: familyMeta('change', { aliases: ['price my photo book', 'price my cards'] }),
     },
-    async ({ project_id, quantity, confirmToken }, ctx) => {
+    async ({ project_id, quantity, envelopes, confirmToken }, ctx) => {
       const [project, cart] = await Promise.all([client.project(project_id), readCart(client)]);
       const product = await findProduct(client, String(project.intended_product.id));
       // Mixbook's cart takes any quantity, and a book of any length, even ones it does not print.
@@ -104,6 +155,7 @@ export function registerCartTools(server: McpServer, client: MixbookClient): voi
       if (product.tiers && !product.tiers.some((t) => t.quantity === quantity)) {
         throw refuse(`Mixbook does not sell ${quantity} of the ${product.name}`, `It sells these quantities: ${product.tiers.map((t) => t.quantity).join(', ')}.`);
       }
+      const plan = envelopes && (await planEnvelopes(client, product, quantity, envelopes));
       const held = cart?.items.find((i) => String(i.project.id) === project_id);
       const empty = photoSlots(project).filter((s) => !s.photo).length;
       const gate = await confirmWrite(ctx, {
@@ -112,12 +164,12 @@ export function registerCartTools(server: McpServer, client: MixbookClient): voi
         summary: `${held ? `Change "${project.name}" in the cart from ${held.quantity} to ${quantity}` : `Put ${quantity} x "${project.name}" in the Mixbook cart`}`,
         account: undefined,
         target: `${project_id}@${project.modified_at}`,
-        payload: { project_id, quantity, product: product.name, pages, ...(empty ? { empty_photo_slots: empty } : {}) },
+        payload: { project_id, quantity, product: product.name, pages, ...(empty ? { empty_photo_slots: empty } : {}), ...plan?.asked },
         confirmToken,
       });
       if (gate) return gate;
       await client.call('syncCartItem', {
-        body: { project_id: project.id, product_id: project.intended_product.id, quantity, ...(held ? { cart_item_id: held.id } : {}) },
+        body: { project_id: project.id, product_id: project.intended_product.id, quantity, ...(held ? { cart_item_id: held.id } : {}), ...(plan ? { envelope: plan.body } : {}) },
       });
       return minifiedResult(describeCart(await readCart(client)));
     },

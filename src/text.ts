@@ -189,6 +189,20 @@ function layOut(text: string, style: TextStyle, font: FontMetrics, boxWidth: num
   return { flow, height: row * height, fits: widest <= room + TOLERANCE };
 }
 
+/** Where the words of a saved text go when nothing is made to fit, each paragraph in the style it begins with. */
+export async function flowOf(doc: string, measure: (style: TextStyle, text: string) => Promise<FontMetrics>, boxWidth: number): Promise<FlowWord[]> {
+  const flow: FlowWord[] = [];
+  let [top, offset] = [0, 0];
+  for (const [paragraph] of paragraphs(doc)) {
+    const [style, text] = [readStyle(paragraph), readText(paragraph)];
+    const part = layOut(text, style, await measure(style, text), boxWidth);
+    flow.push(...part.flow.map((w) => ({ ...w, y: round(w.y + top), o: w.o! + offset })));
+    top += part.height;
+    offset += text.length;
+  }
+  return flow;
+}
+
 export interface FittedText {
   document: TextDocument;
   size: number;
