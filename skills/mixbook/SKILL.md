@@ -78,7 +78,8 @@ Ask which month it starts with and pass it as `starting_month` ("2027-03"); it c
 
 - `mixbook_list_events` shows the holidays and the user's saved events with their dates in this calendar. Let the user choose. For the ones in `no_date_in_this_calendar`, look up the right date and add it as a new event.
 - `mixbook_add_events` puts them on the days. Pass birthdays as `new_events`, with the date in the calendar's year and a short name. They are also saved on the account for other calendars.
-- `mixbook_set_day_photo` puts a photo on one day, for example on a birthday. The picture above each month is an ordinary photo slot (`mixbook_set_photo`).
+- `mixbook_set_events_yearly` turns "Repeat annually" on or off for saved events. It does not change the calendar.
+- `mixbook_set_day_photo` puts a photo on one day, for example on a birthday. The box is small: give `focus_x`, `focus_y` and `zoom` to show one person of a wider photo, and check with `mixbook_show_pages` that the number of the day, in its top right corner, is not on a face. The picture above each month is an ordinary photo slot (`mixbook_set_photo`).
 - Show the months you changed with `mixbook_show_pages` ("March 2027 days").
 
 ## Cards
@@ -117,10 +118,10 @@ Here that means `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_autof
 <!-- fleet:context-groups -->
 ## In context groups
 
-Mixbook is a member of the **family** group (mcp-host context groups): 37 of 38 tools carry `_meta.mint`; `mixbook_healthcheck` carries none.
+Mixbook is a member of the **family** group (mcp-host context groups): 38 of 39 tools carry `_meta.mint`; `mixbook_healthcheck` carries none.
 
 - Nothing here answers **what's new** or **what's due** or **what's on**.
 - Every other hinted tool, by intent:
   - **lookup:** `mixbook_list_products`, `mixbook_search_themes`, `mixbook_list_photos`, `mixbook_list_projects`, `mixbook_get_project`, `mixbook_show_pages`, `mixbook_search_layouts`, `mixbook_search_art`, `mixbook_list_events`, `mixbook_list_addresses`, `mixbook_get_cart`, `mixbook_list_orders`
-  - **change:** `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_upload_slots`, `mixbook_create_project`, `mixbook_add_photos`, `mixbook_autofill`, `mixbook_place_photos`, `mixbook_set_text`, `mixbook_set_photo`, `mixbook_rename_project`, `mixbook_archive_project`, `mixbook_restore_project`, `mixbook_change_theme`, `mixbook_set_layout`, `mixbook_add_sticker`, `mixbook_remove_sticker`, `mixbook_set_background`, `mixbook_add_events`, `mixbook_remove_events`, `mixbook_set_day_photo`, `mixbook_add_address`, `mixbook_add_to_cart`, `mixbook_remove_from_cart`, `mixbook_set_shipping_method`, `mixbook_apply_coupon`
+  - **change:** `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_upload_slots`, `mixbook_create_project`, `mixbook_add_photos`, `mixbook_autofill`, `mixbook_place_photos`, `mixbook_set_text`, `mixbook_set_photo`, `mixbook_rename_project`, `mixbook_archive_project`, `mixbook_restore_project`, `mixbook_change_theme`, `mixbook_set_layout`, `mixbook_add_sticker`, `mixbook_remove_sticker`, `mixbook_set_background`, `mixbook_add_events`, `mixbook_remove_events`, `mixbook_set_events_yearly`, `mixbook_set_day_photo`, `mixbook_add_address`, `mixbook_add_to_cart`, `mixbook_remove_from_cart`, `mixbook_set_shipping_method`, `mixbook_apply_coupon`
 <!-- /fleet:context-groups -->

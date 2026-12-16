@@ -68,7 +68,8 @@ Everything is optional.
 | `mixbook_list_events` | List the holidays and saved events, with the date each has in a calendar. |
 | `mixbook_add_events` | Print holidays, birthdays and other events on the days of a calendar. |
 | `mixbook_remove_events` | Take events off the days of a calendar. |
-| `mixbook_set_day_photo` | Put a photo on one day of a calendar, or take it off. |
+| `mixbook_set_events_yearly` | Make saved events repeat every year, or stop it. |
+| `mixbook_set_day_photo` | Put a photo on one day of a calendar, zoomed in on a face if you like, or take it off. |
 | `mixbook_list_addresses` | List the saved addresses that card envelopes can have. |
 | `mixbook_add_address` | Save an address for card envelopes. |
 | `mixbook_rename_project` | Rename a project. |

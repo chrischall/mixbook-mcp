@@ -196,6 +196,8 @@ export class FakeMixbook {
       return ok(null);
     }
     if (path === '/api/events' && method === 'GET') return ok({ contents: this.events, count: this.events.length });
+    const saved = this.events.find((e) => path === `/api/events/${e.id}` && method === 'PUT');
+    if (saved) return ok(Object.assign(saved, { name: query['event[name]'], date: isoDay(query['event[start_time]']!), repeat_annually: query['event[repeat_annually]'] === 'true' }));
     if (path === '/api/events') {
       const made = { id: 900 + this.events.length, name: query['event[name]']!, date: isoDay(query['event[start_time]']!), repeat_annually: query['event[repeat_annually]'] === 'true' };
       this.events.push(made);

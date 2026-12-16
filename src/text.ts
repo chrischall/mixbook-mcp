@@ -68,12 +68,17 @@ const encode = (s: string): string =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
 // A document can hold every paragraph twice: an old <font> copy with `align`, then the one in use with `text-align`.
-const paragraphs = (doc: string) => [...doc.matchAll(/<p\b[^>]*\btext-align="(\w+)"[^>]*>([\s\S]*?)<\/p>/g)];
+// A document with no `text-align` at all, such as an event of the Mac app, has one copy.
+function paragraphs(doc: string): Array<{ whole: string; align?: Align; inside: string }> {
+  const all = [...doc.matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/g)].map(([whole, tag, inside]) => ({ whole, align: /\btext-align="(\w+)"/.exec(tag!)?.[1] as Align | undefined, inside: inside! }));
+  const inUse = all.filter((p) => p.align);
+  return inUse.length ? inUse : all;
+}
 
 /** The words of a saved text, one line per paragraph. */
 export function readText(doc: string): string {
   return paragraphs(doc)
-    .map((p) => decode(p[2]!.replace(/<[^>]*>/g, '')))
+    .map((p) => decode(p.inside.replace(/<[^>]*>/g, '')))
     .join('\n');
 }
 
@@ -93,8 +98,8 @@ function readAttributes(tag: string): Partial<TextStyle> {
 
 /** How a saved text looks, from its first styled run. */
 export function readStyle(doc: string): TextStyle {
-  const first = paragraphs(doc).find((p) => p[2]!.includes('<s ')) ?? paragraphs(doc)[0];
-  return first ? { ...DEFAULT_STYLE, ...readAttributes(/<s [^>]*>/.exec(first[2]!)?.[0] ?? ''), align: first[1] as Align } : DEFAULT_STYLE;
+  const first = paragraphs(doc).find((p) => p.inside.includes('<s ')) ?? paragraphs(doc)[0];
+  return first ? { ...DEFAULT_STYLE, ...readAttributes(/<s [^>]*>/.exec(first.inside)?.[0] ?? ''), ...(first.align ? { align: first.align } : {}) } : DEFAULT_STYLE;
 }
 
 /** Every placed word of a saved text, with how it looks. */
@@ -193,7 +198,7 @@ function layOut(text: string, style: TextStyle, font: FontMetrics, boxWidth: num
 export async function flowOf(doc: string, measure: (style: TextStyle, text: string) => Promise<FontMetrics>, boxWidth: number): Promise<FlowWord[]> {
   const flow: FlowWord[] = [];
   let [top, offset] = [0, 0];
-  for (const [paragraph] of paragraphs(doc)) {
+  for (const { whole: paragraph } of paragraphs(doc)) {
     const [style, text] = [readStyle(paragraph), readText(paragraph)];
     const part = layOut(text, style, await measure(style, text), boxWidth);
     flow.push(...part.flow.map((w) => ({ ...w, y: round(w.y + top), o: w.o! + offset })));

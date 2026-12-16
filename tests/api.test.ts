@@ -29,6 +29,7 @@ describe('what this server can send', () => {
       'POST /v2/my/cart/sync_item',
       'POST /v2/my/photos/batch_destroy',
       'POST /v2/my/projects/:id/add_photos',
+      'PUT /events/:id',
       'PUT /projects/:id',
     ]);
     const mutations = Object.values(GRAPHQL).flatMap((q) => /^mutation \w+\([^)]*\) \{ (\w+)/.exec(q)?.[1] ?? []);

@@ -36,6 +36,7 @@ export const REST = {
   storeProducts: { method: 'GET', path: '/v2/products' },
   events: { method: 'GET', path: '/events' },
   createEvent: { method: 'POST', path: '/events', write: true },
+  updateEvent: { method: 'PUT', path: '/events/:id', write: true },
   holidays: { method: 'GET', path: '/events/holidays/:year/:month' },
   addresses: { method: 'GET', path: '/v2/my/addresses/list' },
   recipients: { method: 'GET', path: '/v2/my/addresses/recipients' },

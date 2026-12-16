@@ -19,6 +19,12 @@ describe('reading a saved text', () => {
     expect(readText('<p text-align="left">&bogus; &nbsp;x</p>')).toBe('&bogus;  x');
   });
 
+  it('reads a text without an alignment, as the Mac app saves an event', () => {
+    const event = '<p><s font-family="Futura" font-size="10" color="#000000">Ann&#39;s Birthday</s></p>';
+    expect(readText(event)).toBe("Ann's Birthday");
+    expect(readStyle(event)).toMatchObject({ family: 'Futura', size: 10, align: 'left' });
+  });
+
   it('reads the style of the first run', () => {
     expect(readStyle(doc)).toEqual({ family: 'Avenir Next', weight: 700, italic: true, size: 18, color: '#0F0F0F', lineHeight: 1, align: 'right' });
   });
