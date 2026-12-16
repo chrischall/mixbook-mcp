@@ -3,7 +3,7 @@
   "manifest_version": "0.3",
   "name": "mixbook-mcp",
   "display_name": "Mixbook",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Make Mixbook photo books, calendars, cards and prints and fill the cart on your own account. It never checks out",
   "author": {
     "name": "Chris Hall",

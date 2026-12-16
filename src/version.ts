@@ -1,3 +1,3 @@
 // Single source of truth for the server's version. Release-please bumps the
 // VERSION literal (listed in release-please-config.json `extra-files`).
-export const VERSION = '0.2.0'; // x-release-please-version
+export const VERSION = '0.3.0'; // x-release-please-version
