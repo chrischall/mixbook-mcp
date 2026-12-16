@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/chrischall/mixbook-mcp/compare/v0.4.0...v0.5.0) (2026-12-16)
+
+
+### Features
+
+* arrange pages, undo rebuilds, find duplicates and set the cart's ZIP ([#13](https://github.com/chrischall/mixbook-mcp/issues/13)) ([6b4a9ab](https://github.com/chrischall/mixbook-mcp/commit/6b4a9ab62e86c707510464fc8ce1594f465aac1e))
+* show one person in a day's photo, and make events repeat every year ([#11](https://github.com/chrischall/mixbook-mcp/issues/11)) ([dce4351](https://github.com/chrischall/mixbook-mcp/commit/dce4351b72f6a880c5412c25b5b3a7d2998d8b7b))
+
+
+### Bug Fixes
+
+* remove added pages when undoing a change of the whole book ([#16](https://github.com/chrischall/mixbook-mcp/issues/16)) ([e4744c5](https://github.com/chrischall/mixbook-mcp/commit/e4744c54f8c4a6aca3985658b0ac3a4095b74320))
+* return photo_ids from mixbook_get_project again ([#15](https://github.com/chrischall/mixbook-mcp/issues/15)) ([19af70d](https://github.com/chrischall/mixbook-mcp/commit/19af70d6d22676375744e1e3b7e0267fb340fb1a))
+
 ## [0.4.0](https://github.com/chrischall/mixbook-mcp/compare/v0.3.0...v0.4.0) (2026-12-16)
 
 
