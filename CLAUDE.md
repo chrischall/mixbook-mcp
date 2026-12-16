@@ -36,6 +36,11 @@ An MCP server for Mixbook. It makes photo books, calendars, cards, labels and wa
 - **A coupon that is refused answers 200** and leaves the old one. Compare the cart afterwards.
 - `scripts/bundle.mjs` swaps in fontkit's browser version of one file (the bundle does not start without it) and puts the SVG renderer inside the bundle (it is the larger half of it).
 
+- **What rebuilds pages must call `client.versions.add` first** and return `undo_version`. `mixbook_undo` saves old pages as new items (`asNew`), because Mixbook has thrown the old ones away. No page of days is ever kept that way: an event sent as it was read is a server error.
+- **`mixbook_arrange_pages` never crops and names every photo it takes off the pages.** Keep both.
+- **`perceptual_hash` finds copies and near-copies, not photos of the same thing** (see `SAME_PICTURE` in `src/duplicates.ts`). Near-duplicates are found by the time they were taken.
+- **`set_shipping_address` takes any country and ZIP with a 200**, and puts in a ZIP of its own when it does not know the country. Compare the cart afterwards.
+
 ## Not known
 
-Whether a book made here prints well (nothing was ever ordered), how long a sign-in lasts, and how an order looks in `mixbook_list_orders` beyond the fields it asks for.
+Whether a book made here prints well (none has been seen yet), how long a sign-in lasts, and how an order looks in `mixbook_list_orders` beyond the fields it asks for.

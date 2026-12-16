@@ -50,8 +50,8 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
     {
       description:
         'Put a photo book in another theme. Mixbook makes every page anew: photos and most words are kept, but it can change or drop a text, and layouts, ' +
-        'stickers, backgrounds and empty photo slots of the old theme go. This cannot be undone, so first look at it with mixbook_show_pages and the ' +
-        `same template_id. Returns the pages whose words changed. ${CONFIRMED}`,
+        'stickers, backgrounds and empty photo slots of the old theme go. First look at it with mixbook_show_pages and the same template_id. ' +
+        `mixbook_undo puts the old pages and theme back. Returns the pages whose words changed. ${CONFIRMED}`,
       inputSchema: z.object({ project_id: projectId, template_id: idArg.describe('From mixbook_search_themes, with the product_id of the book.'), confirmToken: confirmTokenParam }),
       annotations: DESTROY,
       _meta: familyMeta('change', { aliases: ['change photo book theme', 'different book design'] }),
@@ -62,7 +62,7 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
       const gate = await confirmWrite(ctx, {
         tool: 'mixbook_change_theme',
         action: 'mixbook.project.change_theme',
-        summary: `Make all ${project.pages.length} pages of "${project.name}" anew in the theme "${theme}". This cannot be undone`,
+        summary: `Make all ${project.pages.length} pages of "${project.name}" anew in the theme "${theme}"`,
         account: undefined,
         target: `${project_id}@${project.modified_at}`,
         payload: { project_id, template_id, theme, theme_now: project.template.name },
@@ -74,6 +74,7 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
       const kept = photos(pages);
       const lost = [...photos(project.pages)].filter((id) => !kept.has(id));
       if (lost.length) throw refuse(`that theme has no place for ${lost.length} of the photos on the pages`, 'Try another theme. Nothing was changed.');
+      const undo_version = client.versions.add(project, project.pages, 'mixbook_change_theme');
       await client.saveProject(project.id, replaceBody(project, pages, Number(template_id)));
       const after = await client.project(project_id);
       const [old, now] = [wordsByPage(project), wordsByPage(after)];
@@ -81,7 +82,7 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
         const [before = [], words = []] = [old.get(page), now.get(page)];
         return [...before].sort().join('\n') === [...words].sort().join('\n') ? [] : [{ page, before, now: words }];
       });
-      return minifiedResult({ project_id, theme: after.template.name, pages: after.pages.filter((p) => p.position > 0).length, photos_placed: photos(after.pages).size, texts_changed });
+      return minifiedResult({ project_id, undo_version, theme: after.template.name, pages: after.pages.filter((p) => p.position > 0).length, photos_placed: photos(after.pages).size, texts_changed });
     },
   );
 
@@ -136,7 +137,7 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
         matches: found.length,
         ...(found.length ? {} : { other_numbers_of_photos: [...new Set(layouts.map(slotCount))].filter((n) => n >= there).sort((a, b) => a - b) }),
       });
-      return shown.length ? { ...result, content: [...result.content, imageContent(await contactSheet(client.fonts, drawn, both_pages))] } : result;
+      return shown.length ? { ...result, content: [...result.content, imageContent(await contactSheet(client.fonts, drawn, { wide: both_pages }))] } : result;
     },
   );
 
@@ -145,7 +146,7 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
     {
       description:
         'Give a page another layout. Its photos go in the new slots and its words in the new text boxes; words that find no box move to free space near them, or stay where they were, and stickers stay. Colored boxes of the old layout go. ' +
-        'The page gets the background of the layout if it has one. The old arrangement is not kept. Returns the page with its new item ids.',
+        'The page gets the background of the layout if it has one. mixbook_undo puts the old arrangement back. Returns the page with its new item ids.',
       inputSchema: z.object({ project_id: projectId, page: aPage, layout_id: z.string().regex(/^[\w-]+$/).describe('From mixbook_search_layouts, for the same page.'), both_pages: bothPages }),
       annotations: EDIT,
       _meta: familyMeta('change', { aliases: ['change page layout', 'rearrange page'] }),
@@ -156,9 +157,10 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
       const layout = layouts.find((l) => l.client_id === layout_id);
       if (!layout) throw refuse(`no layout ${layout_id} fits ${pages.map((p) => pageName(p.position)).join(' and ')}`, 'mixbook_search_layouts has the ids, for the same page and both_pages.');
       const { samples, onPhotos, ...edit } = await look(project, pages, layout);
+      const undo_version = client.versions.add(project, pages, 'mixbook_set_layout');
       await saveEdit(client, project, edit);
       const contents = outlineBook(await client.project(project_id), pages.map((p) => p.position));
-      return minifiedResult({ project_id, contents, ...(samples.length ? { words_of_the_sample: samples, note: 'These words came with the layout and would print. Change or clear them with mixbook_set_text.' } : {}), ...(onPhotos.length ? { words_on_photos: onPhotos } : {}) });
+      return minifiedResult({ project_id, undo_version, contents, ...(samples.length ? { words_of_the_sample: samples, note: 'These words came with the layout and would print. Change or clear them with mixbook_set_text.' } : {}), ...(onPhotos.length ? { words_on_photos: onPhotos } : {}) });
     },
   );
 

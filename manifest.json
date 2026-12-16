@@ -164,7 +164,23 @@
     },
     {
       "name": "mixbook_set_photo",
-      "description": "Put a photo in one slot, centered and cropped to fill it"
+      "description": "Put a photo in one slot, cropped to fill it around its middle or another point"
+    },
+    {
+      "name": "mixbook_set_photos",
+      "description": "Put photos in many slots in one save, each around its own point"
+    },
+    {
+      "name": "mixbook_arrange_pages",
+      "description": "Set which photos are on which pages and lay them out whole, with captions"
+    },
+    {
+      "name": "mixbook_find_duplicates",
+      "description": "Find copies and near-duplicates among the photos of a project"
+    },
+    {
+      "name": "mixbook_undo",
+      "description": "Put pages back as they were before a tool rebuilt them"
     },
     {
       "name": "mixbook_change_theme",
@@ -249,6 +265,10 @@
     {
       "name": "mixbook_set_shipping_method",
       "description": "Choose a shipping method for the cart"
+    },
+    {
+      "name": "mixbook_set_shipping_zip",
+      "description": "Set the ZIP code that tax and shipping are worked out for"
     },
     {
       "name": "mixbook_apply_coupon",

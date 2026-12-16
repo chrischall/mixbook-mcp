@@ -4,12 +4,14 @@ import { z } from 'zod';
 import { extraPages, fillEmptySlots, findItem, findPage, insidePages, pageName, photoSlots, placePhoto, replaceBody, unplacedPhotos, type Item, type Page, type Photo, type Project } from '../book.js';
 import { designsOf, findProduct } from '../catalog.js';
 import type { MixbookClient } from '../client.js';
+import { describePhoto, usesOf } from '../duplicates.js';
 import { outlineBook } from '../outline.js';
 import { toPng } from '../png.js';
 import { drawPage } from '../render.js';
 import { fitText, readStyle, readText, tidyText } from '../text.js';
+import { describeVersion } from '../versions.js';
 import { themeFor } from './design.js';
-import { ADD, CONFIRMED, DESTROY, EDIT, READ, dataUrl, familyMeta, idArg, imageContent, pageArg, pictures, projectId, refuse, saveEdit, usd, withPhoto } from './_shared.js';
+import { ADD, CONFIRMED, DESTROY, EDIT, READ, dataUrl, familyMeta, focusArgs, focusOf, idArg, imageContent, pageArg, pictures, projectId, refuse, saveEdit, usd, withPhoto } from './_shared.js';
 
 interface ListedProject {
   id: number;
@@ -97,8 +99,8 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
     'mixbook_get_project',
     {
       description:
-        'Show one project: a picture of its front cover as Mixbook drew it, and the texts and photo slots of every page with the item ids that ' +
-        'mixbook_set_text and mixbook_set_photo need. Mixbook redraws the cover some seconds after a change. To see the pages, use mixbook_show_pages. Read-only.',
+        'Show one project: a picture of its front cover as Mixbook drew it, its photos with when and where they were taken, and the texts and photo slots of every page with the item ids that ' +
+        'mixbook_set_text and mixbook_set_photo need. undo lists the old versions mixbook_undo can put back. Mixbook redraws the cover some seconds after a change. To see the pages, use mixbook_show_pages. Read-only.',
       inputSchema: z.object({ project_id: projectId }),
       annotations: READ,
       _meta: familyMeta('lookup', { aliases: ['show my photo book', 'book pages'] }),
@@ -108,6 +110,8 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
         client.project(project_id),
         client.query<{ project: ListedProject | null }>('project', { id: project_id }),
       ]);
+      const uses = usesOf(project);
+      const versions = client.versions.list(project.id).map(describeVersion);
       const result = minifiedResult({
         project_id: project.id,
         name: project.name,
@@ -115,7 +119,8 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
         product_id: project.intended_product.id,
         theme: project.template.name,
         ...counts(project),
-        photo_ids: project.photos.map((p) => p.id),
+        photos: project.photos.map((p) => describePhoto(p, uses)),
+        ...(versions.length ? { undo: versions } : {}),
         contents: outlineBook(project),
       });
       return { ...result, content: [...result.content, ...(await pictures(client, [listed?.coverUrl]))] };
@@ -256,7 +261,8 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
         confirmToken,
       });
       if (gate) return gate;
-      return minifiedResult({ project_id, ...counts(await autofill(client, project)) });
+      const undo_version = client.versions.add(project, project.pages, 'mixbook_autofill');
+      return minifiedResult({ project_id, undo_version, ...counts(await autofill(client, project)) });
     },
   );
 
@@ -357,22 +363,23 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
     'mixbook_set_photo',
     {
       description:
-        'Put a photo in one photo slot of a project, centered and cropped to fill it. A photo that is not in the project yet is added to it. ' +
+        'Put a photo in one photo slot of a project, cropped to fill it, around its middle or another point. For several, mixbook_set_photos is one save. A photo that is not in the project yet is added to it. ' +
         'Returns the previous photo, so it can be put back.',
       inputSchema: z.object({
         project_id: projectId,
         item_id: idArg.describe('The item_id of a photo slot, from mixbook_get_project.'),
         photo_id: idArg.describe('A photo on the account.'),
+        ...focusArgs,
       }),
       annotations: EDIT,
       _meta: familyMeta('change', { aliases: ['swap photo', 'change cover photo'] }),
     },
-    async ({ project_id, item_id, photo_id }) => {
+    async ({ project_id, item_id, photo_id, ...focus }) => {
       const before = await client.project(project_id);
       findItem(before, item_id, 'photo');
       const { project, photo } = await withPhoto(client, before, photo_id);
       const { page, item } = findItem(project, item_id, 'photo');
-      await saveEdit(client, project, { changes: placePhoto(project, item, photo) });
+      await saveEdit(client, project, { changes: placePhoto(project, item, photo, focusOf(focus)) });
       return minifiedResult({ project_id, page: pageName(page.position), item_id, photo_id: photo.id, previous_photo_id: item.photo?.id ?? null });
     },
   );

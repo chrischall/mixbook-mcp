@@ -112,3 +112,28 @@ describe('requests', () => {
     await expect(client.image('https://media.mixbook.com/a.jpg')).rejects.toThrow(/HTTP 404/);
   });
 });
+
+describe('pictures', () => {
+  const URL = 'https://media.mixbook.com/a.png';
+  const tries = () => fake.calls.filter((c) => c.path === '/a.png').length;
+  it('are asked for again after a failed connection or a server error', async () => {
+    const failures = [() => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('x'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) })), () => new Response('', { status: 503 })];
+    fake.on('/a.png', () => failures.shift()?.());
+    expect(await client.image(URL)).toHaveLength(2);
+    expect(tries()).toBe(3);
+  });
+  it('are not asked for again when they are too large', async () => {
+    fake.on('/a.png', () => new Response('x', { headers: { 'content-length': '999999999' } }));
+    await expect(client.image(URL)).rejects.toThrow(/too large|limit|bytes/i);
+    expect(tries()).toBe(1);
+  });
+  it('are given up after three tries, and at once when they do not exist', async () => {
+    fake.on('/a.png', () => new Response('', { status: 503 }));
+    await expect(client.image(URL)).rejects.toThrow(/HTTP 503/);
+    expect(tries()).toBe(3);
+    fake.calls = [];
+    fake.on('/a.png', () => new Response('', { status: 404 }));
+    await expect(client.image(URL)).rejects.toThrow(/HTTP 404/);
+    expect(tries()).toBe(1);
+  });
+});

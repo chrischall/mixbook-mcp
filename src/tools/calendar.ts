@@ -5,7 +5,7 @@ import type { Project } from '../book.js';
 import { addEvents, dateIn, dayPhotosOn, eventsOn, monthsOf, removeEvents, setDayPhoto, type CalendarEvent, type DatedEvent } from '../calendar.js';
 import type { MixbookClient } from '../client.js';
 import { tidyText } from '../text.js';
-import { EDIT, READ, familyMeta, idArg, refuse, saveEdit, withPhoto } from './_shared.js';
+import { EDIT, READ, familyMeta, focusArgs, focusOf, idArg, refuse, saveEdit, withPhoto } from './_shared.js';
 
 const projectId = idArg.describe('The project_id of a calendar.');
 const eventIds = z.array(idArg).max(200);
@@ -187,19 +187,17 @@ export function registerCalendarTools(server: McpServer, client: MixbookClient):
         project_id: projectId,
         date: IsoDate.describe('A date in the calendar, such as 2027-03-17.'),
         photo_id: idArg.nullable().describe('A photo on the account, or null to take the photo off that day.'),
-        focus_x: z.number().min(0).max(1).default(0.5).describe('The point of the photo to have in the middle of the box: 0 is its left edge, 1 its right edge.'),
-        focus_y: z.number().min(0).max(1).default(0.5).describe('The same from top to bottom: 0 is the top edge.'),
-        zoom: z.number().min(1).max(10).default(1).describe('1 shows as much of the photo as fits, 2 half of that.'),
+        ...focusArgs,
       }),
       annotations: EDIT,
       _meta: familyMeta('change', { aliases: ['photo on a birthday'] }),
     },
-    async ({ project_id, date, photo_id, focus_x, focus_y, zoom }) => {
+    async ({ project_id, date, photo_id, ...focus }) => {
       const { project: before, months } = await readCalendar(client, project_id);
       const days = months.find(({ month }) => date.startsWith(month));
       if (!days) throw refuse(`${date} is not in this calendar`, `It runs from ${months[0]!.month} to ${months.at(-1)!.month}.`);
       const { project, photo } = photo_id === null ? { project: before, photo: null } : await withPhoto(client, before, photo_id);
-      await saveEdit(client, project, setDayPhoto(project, date, photo, { x: focus_x, y: focus_y, zoom }));
+      await saveEdit(client, project, setDayPhoto(project, date, photo, focusOf(focus)));
       const previous = dayPhotosOn(days.page).find((p) => p.date === date);
       return minifiedResult({ project_id, date, photo_id: photo?.id ?? null, previous_photo_id: previous?.photo_id ?? null });
     },

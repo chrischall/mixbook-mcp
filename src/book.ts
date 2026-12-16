@@ -21,6 +21,12 @@ export interface Photo extends Asset {
   width: number;
   height: number;
   name?: string;
+  /** The time on the camera's clock, without a zone. */
+  taken_at?: string | null;
+  location_latitude?: string | null;
+  location_longitude?: string | null;
+  /** 16 hexadecimal digits that are nearly the same for nearly the same picture. */
+  perceptual_hash?: string | null;
 }
 
 /** 1 moves, 2 draws a line and 3 a curve. The numbers are parts of the item's width and height, in turn. */
@@ -275,12 +281,12 @@ export function editBody(project: Project, { changes = new Map(), added = [], li
   return saveBody(project, [...pages, ...added.map((p) => newPage(p, creator))], [...changed, ...added], 'autosave');
 }
 
-const photoChange = (slot: Item, photo: Photo): Json => ({ photo: only(photo), ...fillSlot(slot, photo) });
+const photoChange = (slot: Item, photo: Photo, focus?: Focus): Json => ({ photo: only(photo), ...fillSlot(slot, photo, focus) });
 
 /** What to save to put a photo in a slot. */
-export function placePhoto(project: Project, slot: Item, photo: Photo): Map<Item, Json> {
+export function placePhoto(project: Project, slot: Item, photo: Photo, focus?: Focus): Map<Item, Json> {
   const other = otherHalf(project, slot);
-  return new Map([slot, ...(other ? [other] : [])].map((half) => [half, photoChange(half, photo)]));
+  return new Map([slot, ...(other ? [other] : [])].map((half) => [half, photoChange(half, photo, focus)]));
 }
 
 /** Pair photos with the slots of one page so that wide photos go in wide slots. */

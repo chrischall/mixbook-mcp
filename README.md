@@ -9,8 +9,9 @@ An **unofficial** [Mixbook](https://www.mixbook.com) MCP server for Claude. It f
 - **It never checks out.** It stops at a filled cart. Payment, checkout and ordering requests are not in the server, and a test fails if one is added.
 - **It cannot delete a project.** It archives one, and can bring it back. Deleting photos is permanent and asks first.
 - **The page pictures are drawn here**, by the rules of Mixbook's own editor, because Mixbook only has a picture of the front cover. They matched Mixbook's pictures wherever there was one to compare. Maps and Mixbook's logo are left out, and the tool says so. Look through the project on mixbook.com before you order it.
-- **Changing the theme cannot be undone.** Mixbook makes every page anew and may change or drop some words, so the tool asks first and lists what changed. You can look at the book in the theme before that.
-- **Nothing made here has been printed yet.** The page layout matches what Mixbook's own editor saves, but no test order was placed.
+- **Changing the theme makes every page anew**, and Mixbook may change or drop some words, so the tool asks first and lists what changed. You can look at the book in the theme before that.
+- **What a tool rebuilds can be undone.** Mixbook keeps no old versions, so this server keeps the pages as they were before its own rebuilds: the last ten for each project, in `.mixbook-mcp/undo` in your home folder (or in the data folder of the host). Those files hold the texts and photo ids of your pages. Changes made on mixbook.com are not kept.
+- **Nothing made here has been seen in print yet.** The page layout matches what Mixbook's own editor saves.
 - **Putting a card in the cart makes Mixbook add blank envelope projects** to the account.
 - **New events and addresses are saved on the account**, and can be deleted only on mixbook.com. Mixbook does not check the address of a recipient.
 
@@ -57,8 +58,12 @@ Everything is optional.
 | `mixbook_autofill` | Have Mixbook lay out the photos of a book that has none on its pages yet (confirm-gated). |
 | `mixbook_place_photos` | Put the photos that are on no page yet into the empty slots, or on new pages of a book (confirm-gated when those cost extra). |
 | `mixbook_set_text` | Change one text in a project, such as the title on the cover. |
-| `mixbook_set_photo` | Put a photo in one slot, centered and cropped to fill it. |
-| `mixbook_change_theme` | Put a book in another theme, with its photos and most of its words (confirm-gated; cannot be undone). |
+| `mixbook_set_photo` | Put a photo in one slot, cropped to fill it around its middle or another point. |
+| `mixbook_set_photos` | The same for many slots in one save. |
+| `mixbook_arrange_pages` | Set which photos are on which pages and lay them out whole, with captions; shows the pages first (confirm-gated). |
+| `mixbook_find_duplicates` | Find copies and near-duplicates among the photos of a project, with pictures to compare. |
+| `mixbook_undo` | Put pages back as they were before a tool rebuilt them (confirm-gated). |
+| `mixbook_change_theme` | Put a book in another theme, with its photos and most of its words (confirm-gated). |
 | `mixbook_search_layouts` | Find layouts for a page, shown with its own photos and words. |
 | `mixbook_set_layout` | Give a page, or two facing pages, another layout. |
 | `mixbook_search_art` | Find stickers and backgrounds by a word, or the ones that go with the theme. |
@@ -79,6 +84,7 @@ Everything is optional.
 | `mixbook_add_to_cart` | Put a project in the cart or change its quantity, and show the total. Cards can have printed envelopes (confirm-gated; never orders). |
 | `mixbook_remove_from_cart` | Take an item out of the cart (confirm-gated). |
 | `mixbook_set_shipping_method` | Choose a shipping method for the cart. |
+| `mixbook_set_shipping_zip` | Set the US ZIP code that tax and shipping are worked out for. |
 | `mixbook_apply_coupon` | Use a coupon code on the cart. |
 | `mixbook_list_orders` | List the orders on the account. |
 

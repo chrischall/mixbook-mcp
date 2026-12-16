@@ -16,6 +16,7 @@ describe('what this server can send', () => {
       'GET /v2/my/addresses/list',
       'GET /v2/my/addresses/recipients',
       'GET /v2/my/cart/set_coupon',
+      'GET /v2/my/cart/set_shipping_address',
       'GET /v2/my/cart/set_shipping_method',
       'GET /v2/my/cart/show',
       'GET /v2/my/project/update',

@@ -91,6 +91,15 @@ A project id that does not exist is a 404. `archiveProject` and `restoreProject`
 
 **On a day**, an event is a `page_event_text_item` (`event_id`, `date`) and a photo a `page_month_photo_item` (`start_date`), after the grid in the list: photos, then events. Dates are sent like `Wed, 17 Mar 2027 00:00:00 GMT` and come back as `2027-03-17`. The number of the day is drawn on top of both. The editor sets the `fill_alpha` of an event's style to 0.5 while its day has a photo (a light strip behind the name) and to 0 without one. An event from the Mac app has a text without `text-align`. The first event stands at the foot of the day's cell and the next ones on top of it. An event sent back with the `event` object it was read with and a changed place is a 500; without that object it is saved.
 
+## Photos of a project
+
+`projects/:id/content` has for each photo, besides its size and copies (live 2026-12-16):
+
+- `taken_at` (the camera's clock, without a zone) and `location_latitude` and `location_longitude` (degrees, as text, or null).
+- `perceptual_hash`, 16 hexadecimal digits. Of 75 photos, copies and second shots from the same spot differed in 0 to 6 of the 64 bits. Other photos of one moment differed in 14 to 32, and so did unrelated ones.
+- `is_duplicate`, which was set on one of three copies. It is not used here.
+- `focus_point` {rel_x, rel_y}, `faces`, `saliency_area`, `score` and `dominant_color`. `faces` was mostly empty.
+
 ## Cards and envelopes
 
 A card's envelope is a part of its cart item: `sync_item` with `envelope: {product_id, styles: {font: {family_name, color}, format: "Standard"}, return_address_enabled: "on", return_address_id, recipient_address_enabled: "on", recipient_address_ids}`. Only `GET /api/v2/products` lists envelopes (`base_type_id` 150): blank ones (5000 to 5004) are free, printed ones (5100 to 5104) were 25 cents each, in the sizes of the cards.
@@ -100,6 +109,22 @@ A card's envelope is a part of its cart item: `sync_item` with `envelope: {produ
 - **Mixbook accepts a recipient that does not exist and an envelope of the wrong size**, so `mixbook_add_to_cart` checks both.
 
 Addresses: `my/addresses/recipients` and `my/addresses/list` (the user's own). An envelope takes either for either. `my/addresses/create` with `validate: true` refuses an address that does not exist, with a 200, `success: false` and `errors.base: "AddressInvalidOrPartiallyVerified"`. **With `recipient: true` it checks nothing** and saves 99999 Nowhere Blvd.
+
+## Cart and checkout
+
+`GET my/cart/set_shipping_address?postal_code=&country=` sets what tax and shipping are worked out for. **`country` is the full name, "United States".** With `US`, or a country it does not know, it answers 200 and takes ZIP 98101. It also takes a ZIP that does not exist. Canada keeps no postal code.
+
+**Nothing below is in this server, and it must stay that way.** It was recorded, names only, while a person placed an order in the browser (2026-12-16).
+
+1. `/checkout/cart` is the cart; `/cart` is a 404. `GET coupons/apply?code=` checks a coupon before `my/cart/set_coupon`.
+2. The payment page reads `payment_method`, `payment_method/braintree_client_token`, `my/payment`, `my/account/gift_card_balance`, `my/credit_cards` and `my/addresses/list`.
+3. `GET my/addresses/autocomplete?query=`, then `POST my/addresses/create`.
+4. `PUT my/payment/sync` {data: {apply_gift_card_balance, payment_method_type, save_card, address_id, coupon_code, shipping_option_id}} answers the address, the shipping choices and the totals. Without `address_id` it was a 500.
+5. The card goes from Braintree's own frame to Braintree, which gives a token.
+6. **`POST my/payment/order` places the order** and answers {success, order_id, total_price_cents, currency}.
+7. `/checkout/confirm?oid=` reads `my/order/details?id=`. The cart is empty then.
+
+Not seen: PayPal, Google Pay, gift cards, a saved card, and a card that is declined.
 
 ## Text
 

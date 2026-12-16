@@ -21,6 +21,8 @@ interface Cart {
     sub_items?: Array<{ product_id: number; quantity: number; total_price_cents: number }> | null;
   }>;
   shipping?: {
+    country?: string | null;
+    postal_code?: string | null;
     options: Array<{ id: number; name: string; is_selected: boolean; expected_delivery_phrase: string; price_cents: number }>;
   } | null;
   coupon?: { code: string; amount_cents: number; errors: unknown[] } | null;
@@ -95,6 +97,7 @@ const describeCart = (cart: Cart | undefined) =>
           ...printedEnvelopes(i),
         })),
         coupon: cart.coupon && { code: cart.coupon.code, saves_usd: usd(cart.coupon.amount_cents) },
+        ships_to: { zip: cart.shipping?.postal_code ?? null, country: cart.shipping?.country ?? null },
         shipping: (cart.shipping?.options ?? []).map((o) => ({
           shipping_option_id: o.id,
           name: o.name,
@@ -219,6 +222,25 @@ export function registerCartTools(server: McpServer, client: MixbookClient): voi
       }
       await client.call('cartShippingMethod', { query: { shipping_option_id } });
       return minifiedResult(describeCart(await readCart(client)));
+    },
+  );
+
+  server.registerTool(
+    'mixbook_set_shipping_zip',
+    {
+      description: 'Set the US ZIP code that the cart works out tax and shipping for, and show the new total. Until an address is chosen at checkout, Mixbook may use another one. This orders nothing.',
+      inputSchema: z.object({ zip: z.string().regex(/^\d{5}(-\d{4})?$/).describe('Such as 10001.') }),
+      annotations: EDIT,
+      _meta: familyMeta('change', { aliases: ['mixbook sales tax'] }),
+    },
+    async ({ zip }) => {
+      const before = (await fullCart(client)).shipping?.postal_code;
+      // Only the full name works: with "US" Mixbook answers 200 and takes a ZIP of its own.
+      await client.call('cartShippingAddress', { query: { postal_code: zip, country: 'United States' } });
+      const cart = await fullCart(client);
+      const now = cart.shipping?.postal_code;
+      if (now?.slice(0, 5) !== zip.slice(0, 5)) throw refuse(`Mixbook did not take the ZIP ${zip}`, now ? `The cart now has ${now}.` : 'The cart has no ZIP now.');
+      return minifiedResult({ ...describeCart(cart), previous_zip: before ?? null });
     },
   );
 

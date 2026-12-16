@@ -5,6 +5,7 @@ import {
   RequestTimeoutError,
   assertAllowedUrl,
   assertNotEdgeBlocked,
+  cancellableSleep,
   describeTransportFailure,
   fetchBounded,
   readIntEnv,
@@ -17,6 +18,7 @@ import type { Layout } from './design.js';
 import { FontLibrary } from './fonts.js';
 import { modernDoc } from './old-text.js';
 import { flowOf } from './text.js';
+import { Versions } from './versions.js';
 import {
   captureFromBrowser,
   bridgeDisabled,
@@ -31,6 +33,9 @@ import {
 const MAX_REPLY_BYTES = 24 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const UPLOAD_TIMEOUT_MS = 180_000;
+const IMAGE_TIMEOUT_MS = 15_000;
+/** Waits before a picture is asked for again. */
+const IMAGE_RETRY_MS = [200, 800];
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000;
 
 export class MixbookApiError extends McpToolError {
@@ -92,6 +97,8 @@ export interface UploadedPhoto {
 
 export class MixbookClient {
   readonly fonts = new FontLibrary();
+  /** Pages as they were before a tool rebuilt them. */
+  readonly versions = new Versions();
   private signedIn: Promise<SignedIn> | undefined;
   private readonly catalog = new Map<string, { at: number; data: Promise<unknown> }>();
 
@@ -227,10 +234,20 @@ export class MixbookClient {
     return { id, name: String(photo[1]), width: Number(photo[2]), height: Number(photo[3]) };
   }
 
-  /** A picture Mixbook holds. */
+  /** A picture Mixbook holds. One failed download among many is usual, so it is tried three times. */
   async image(url: string): Promise<Uint8Array> {
     assertAllowedUrl(url, { allowHosts: [MEDIA_HOST], requireHttps: true });
-    const res = await fetchBounded(url, { redirect: 'error' }, { read: 'bytes', maxBytes: MAX_IMAGE_BYTES, service: 'Mixbook' });
+    const load = () => fetchBounded(url, { redirect: 'error' }, { read: 'bytes', maxBytes: MAX_IMAGE_BYTES, timeoutMs: IMAGE_TIMEOUT_MS, service: 'Mixbook' });
+    for (const wait of IMAGE_RETRY_MS) {
+      const res = await load().catch((err: unknown) => {
+        if (err instanceof RequestTimeoutError || describeTransportFailure(err, url, 'Mixbook')) return undefined;
+        throw err;
+      });
+      if (res?.status === 200) return res.body;
+      if (res && res.status < 500) throw new MixbookApiError(res.status, `could not load a picture (HTTP ${res.status})`);
+      await cancellableSleep(wait);
+    }
+    const res = await load();
     if (res.status !== 200) throw new MixbookApiError(res.status, `could not load a picture (HTTP ${res.status})`);
     return res.body;
   }
