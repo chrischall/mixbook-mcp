@@ -71,7 +71,7 @@ For "in date order", "by trip" or "take out the duplicates":
 1. `mixbook_get_project` gives the date and place of each photo, and the pages it is on. The date is from the camera and has no time zone. Work out the events from dates and places, and look at photos before you write what is in them; ask the user about names and places you cannot tell.
 2. `mixbook_find_duplicates` shows near-identical pictures, and photos taken within seconds of each other. Those can differ, so let the user choose which to leave out.
 3. `mixbook_arrange_pages` with the photos and caption of every page you want to change. It shows whole photos, never cropped, up to 8 on a page, and draws the pages first. Show the user those pictures, and name the photos in `photos_taken_off`. If the client asks the user itself, the pictures are not in its question: call it with `preview: true` before.
-4. `mixbook_undo` puts the old pages back. It also works after `mixbook_set_photos`, `mixbook_set_layout`, `mixbook_change_theme` and `mixbook_autofill`. Changes made to those pages since are lost, so tell the user.
+4. `mixbook_undo` puts the old pages back. It also works after `mixbook_set_photos`, `mixbook_set_layout`, `mixbook_change_theme` and `mixbook_autofill`. Changes made to those pages since are lost, and after autofill or a theme change so are pages added since (`pages_removed`), so tell the user.
 
 ## Changing how it looks
 

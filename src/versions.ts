@@ -11,6 +11,8 @@ export interface Version {
   /** The tool that was about to change the pages. */
   before: string;
   template: number;
+  /** These were all the pages, so a page that is not among them was added later. */
+  whole: boolean;
   pages: Page[];
 }
 
@@ -36,7 +38,7 @@ export class Versions {
   add(project: Project, pages: Page[], before: string): number {
     const old = this.list(project.id);
     const id = (old.at(-1)?.id ?? 0) + 1;
-    const all = [...old, { id, saved: new Date().toISOString(), before, template: project.template.id, pages }].slice(-MOST);
+    const all = [...old, { id, saved: new Date().toISOString(), before, template: project.template.id, whole: pages.length === project.pages.length, pages }].slice(-MOST);
     try {
       fileOf(project.id).save(all);
       this.held.delete(project.id);

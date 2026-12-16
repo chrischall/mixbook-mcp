@@ -176,6 +176,25 @@ describe('mixbook_undo', () => {
     expect(await confirmed('autofill')).toMatchObject({ undo_version: 2 });
   });
 
+  it('takes off pages added since a change of the whole book, and can bring them back', async () => {
+    withPages(page(-1, [textItem(1, 'Title')]), page(1, [photoItem(2, null)]));
+    await confirmed('autofill');
+    const positions = () => fake.projects.get(11)!.pages.map((p) => p.position).sort((a, b) => a - b);
+    expect(positions()).toEqual([-1, 1, 21]);
+    expect(JSON.stringify(await confirmPreview(h, 'mixbook_undo', { project_id: 11 }))).toContain('page 21');
+    expect(await confirmed('undo')).toMatchObject({ undo_version: 2, pages_removed: ['page 21'] });
+    expect(positions()).toEqual([-1, 1]);
+    expect(await confirmed('undo')).not.toHaveProperty('pages_removed');
+    expect(positions()).toEqual([-1, 1, 21]);
+  });
+
+  it('leaves pages alone that a change of some pages did not touch', async () => {
+    withPages(page(1, [photoItem(1, 21)]), page(2, []));
+    await call('set_photos', { photos: [{ item_id: 1, photo_id: 22 }] });
+    await confirmed('undo');
+    expect(fake.projects.get(11)!.pages.map((p) => p.position)).toEqual([1, 2]);
+  });
+
   it('keeps the last ten, also for the next process', async () => {
     withPages(page(1, [photoItem(1, 21)]));
     const project = await client.project('11');
