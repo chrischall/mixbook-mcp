@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/chrischall/mixbook-mcp/compare/v0.3.0...v0.4.0) (2026-12-16)
+
+
+### Features
+
+* change the theme, layouts, backgrounds and stickers of a project ([#9](https://github.com/chrischall/mixbook-mcp/issues/9)) ([e744540](https://github.com/chrischall/mixbook-mcp/commit/e7445401ffad8d4b1d0b94880a6dd849e9ed8854))
+* draw sticker colors and tints, and keep words off photos in a new layout ([#10](https://github.com/chrischall/mixbook-mcp/issues/10)) ([cc5a9c2](https://github.com/chrischall/mixbook-mcp/commit/cc5a9c21cc27c6ff308403dab5a25fe9d64d2087))
+
+
+### Documentation
+
+* list the requests that change a project's theme, layout and stickers ([#7](https://github.com/chrischall/mixbook-mcp/issues/7)) ([0d5b8fe](https://github.com/chrischall/mixbook-mcp/commit/0d5b8fe9d54700ede006329a3fb2a3f339a5440e))
+
 ## [0.3.0](https://github.com/chrischall/mixbook-mcp/compare/v0.2.0...v0.3.0) (2026-12-16)
 
 
