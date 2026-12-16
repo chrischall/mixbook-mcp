@@ -1,6 +1,6 @@
 // A stand-in for Mixbook at the network level. Shapes and rules were captured live on 2026-12-15; every value is invented.
 import { vi } from 'vitest';
-import { createTestHarness, type TestHarness } from '@chrischall/mcp-utils/test';
+import { createTestHarness, type TestHarness, type TestHarnessOptions } from '@chrischall/mcp-utils/test';
 import type { Item, Page, Project } from '../src/book.js';
 import { MixbookClient } from '../src/client.js';
 import type { Layout } from '../src/design.js';
@@ -11,6 +11,7 @@ import { registerCatalogTools } from '../src/tools/catalog.js';
 import { registerDesignTools } from '../src/tools/design.js';
 import { registerHealthcheckTools } from '../src/tools/healthcheck.js';
 import { registerOrderTools } from '../src/tools/orders.js';
+import { registerPageTools } from '../src/tools/pages.js';
 import { registerPhotoTools } from '../src/tools/photos.js';
 import { registerProjectTools } from '../src/tools/projects.js';
 import { writeDoc, type TextStyle } from '../src/text.js';
@@ -99,6 +100,7 @@ export class FakeMixbook {
   recipients = [{ ...this.addresses[0]!, id: 41, full_name: 'Bo Friend' }, { ...this.addresses[0]!, id: 42, full_name: 'Cy Friend', street_line_2: 'Apt 2' }];
   coupon: string | null = 'WELCOME';
   shipping = 1;
+  zip: string | null = '62701';
   orders: object[] = [];
   layouts: Layout[] = [];
   coverLayouts: Layout[] = [];
@@ -223,6 +225,8 @@ export class FakeMixbook {
       return ok({});
     }
     if (path.endsWith('/cart/set_shipping_method')) this.shipping = Number(query.shipping_option_id);
+    // Seen live: a country it does not know by this name gets the ZIP of Seattle, with a 200.
+    if (path.endsWith('/cart/set_shipping_address')) this.zip = query.country === 'United States' ? query.postal_code! : '98101';
     if (path.endsWith('/cart/set_coupon') && query.coupon_code !== 'WRONG') this.coupon = query.coupon_code!;
     if (path.includes('/my/cart/')) return ok({ cart: this.cart && this.cartReply(this.cart) });
     if (path === '/api/layouts') return ok({ layouts: structuredClone(this.layouts) });
@@ -279,7 +283,7 @@ export class FakeMixbook {
     const sub_items = c.envelope && [{ product_id: 5003, quantity: c.quantity - printed, total_price_cents: 0 }, { product_id: 5103, quantity: printed, total_price_cents: printed * 25 }];
     return {
       items: [{ id: c.id, product_id: c.product, project: { id: c.project, name: this.projects.get(c.project)!.name, pages_count: 20 }, quantity: c.quantity, sub_items, total_price_cents: 4657 * c.quantity, discounted_price_cents: 2794 * c.quantity }],
-      shipping: { options: [1, 11].map((id) => ({ id, name: id === 1 ? 'Standard' : 'Budget', is_selected: this.shipping === id, expected_delivery_phrase: 'by Dec 24', price_cents: 999 })) },
+      shipping: { country: 'United States', postal_code: this.zip, options: [1, 11].map((id) => ({ id, name: id === 1 ? 'Standard' : 'Budget', is_selected: this.shipping === id, expected_delivery_phrase: 'by Dec 24', price_cents: 999 })) },
       coupon: this.coupon && { code: this.coupon, amount_cents: 1863, errors: [], banner_html: '<b>Sale</b>' },
       bill: { subtotal_cents: 2794, shipping_cents: 999, total_cents: 4176, currency: 'usd', tax: { amount_cents: 383 } },
     };
@@ -287,14 +291,14 @@ export class FakeMixbook {
 }
 
 /** Every tool, on a fresh client that is signed in through MIXBOOK_SESSION. */
-export async function startTools(): Promise<{ h: TestHarness; client: MixbookClient; fake: FakeMixbook }> {
+export async function startTools(options?: TestHarnessOptions): Promise<{ h: TestHarness; client: MixbookClient; fake: FakeMixbook }> {
   process.env.MIXBOOK_SESSION = PAIR;
   const fake = new FakeMixbook().install();
   const client = new MixbookClient();
   vi.spyOn(client.fonts, 'outline').mockImplementation(async (_style, word) => ({ path: `M0 0L${word.length / 2} 0L0 -0.5Z`, whole: true }));
   // Every letter is half as wide as it is high.
   vi.spyOn(client.fonts, 'metrics').mockResolvedValue({ ascent: 0.8, descent: 0.2, width: (t) => t.length * 0.5 });
-  const registrars = [registerHealthcheckTools, registerCatalogTools, registerPhotoTools, registerProjectTools, registerDesignTools, registerCalendarTools, registerAddressTools, registerCartTools, registerOrderTools];
-  const h = await createTestHarness((s) => registrars.forEach((register) => register(s, client)));
+  const registrars = [registerHealthcheckTools, registerCatalogTools, registerPhotoTools, registerProjectTools, registerPageTools, registerDesignTools, registerCalendarTools, registerAddressTools, registerCartTools, registerOrderTools];
+  const h = await createTestHarness((s) => registrars.forEach((register) => register(s, client)), options);
   return { h, client, fake };
 }

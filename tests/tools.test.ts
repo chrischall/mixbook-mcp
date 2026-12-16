@@ -143,7 +143,7 @@ describe('projects', () => {
 
   it('shows the pages in reading order, with the cover', async () => {
     const book = await run('mixbook_get_project', { project_id: '11' });
-    expect(book).toMatchObject({ name: 'Summer', product: 'Matte Hardcover', theme: 'Sunny', pages: 20, photo_slots: 2, photos_placed: 0, photo_ids: [21] });
+    expect(book).toMatchObject({ name: 'Summer', product: 'Matte Hardcover', theme: 'Sunny', pages: 20, photo_slots: 2, photos_placed: 0, photos: [{ photo_id: 21 }] });
     expect(book.contents).toEqual([
       { page: 'front cover', texts: [{ item_id: 102, text: 'Year in\nReview', font: 'Futura', size: 18 }], photo_slots: [{ item_id: 103, photo_id: null, shape: 1.5 }] },
       { page: 'page 1', texts: [], photo_slots: [{ item_id: 104, photo_id: null, shape: 1.5 }] },
@@ -433,6 +433,7 @@ describe('the cart', () => {
       items: [{ cart_item_id: 77, project_id: 11, name: 'Summer', product_id: 67, quantity: 1, price_usd: 46.57, after_coupon_usd: 27.94 }],
       coupon: { code: 'WELCOME', saves_usd: 18.63 },
       shipping: [{ shipping_option_id: 1, name: 'Standard', arrives: 'by Dec 24', price_usd: 9.99, selected: true }, { shipping_option_id: 11, name: 'Budget', arrives: 'by Dec 24', price_usd: 9.99 }],
+      ships_to: { zip: '62701', country: 'United States' },
       total: { items_usd: 27.94, shipping_usd: 9.99, tax_usd: 3.83, total_usd: 41.76, currency: 'usd' },
       note: expect.stringContaining('Nothing is ordered'),
     });

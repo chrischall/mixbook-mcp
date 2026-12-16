@@ -44,7 +44,8 @@ state:
   reason: >-
     It holds the bridge identity ($HOME/.fetchproxy/identity/mixbook-mcp.json), which the pair code comes from, and the
     sign-in read from the browser (.mixbook-mcp/session.json, readable only by the server). Without it every restart
-    would ask the user to pair and reload Mixbook again.
+    would ask the user to pair and reload Mixbook again. It also keeps the pages that mixbook_undo puts back
+    (.mixbook-mcp/undo).
 
 egress:
   allow:

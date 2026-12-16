@@ -15,17 +15,17 @@ export interface Layout {
   pages: Page[];
 }
 
-const PHOTO = 'page_photo_item';
-const TEXT = 'page_text_item';
+export const PHOTO = 'page_photo_item';
+export const TEXT = 'page_text_item';
 const LOGO = 'page_logo_item';
 /** A colored box, which belongs to the layout it came with. */
-const BOX = 'page_container_item';
+export const BOX = 'page_container_item';
 export const STICKER = 'page_sticker_item';
 /** How far a background goes past each edge of its page, to be cut off. */
 const BLEED = 0.035625;
 
 /** Width and height of a page in page units: the shorter side is 1. */
-const sizeOf = (ratio: number) => ({ width: Math.max(ratio, 1), height: Math.max(1 / ratio, 1) });
+export const sizeOf = (ratio: number) => ({ width: Math.max(ratio, 1), height: Math.max(1 / ratio, 1) });
 
 /**
  * The id of a sticker or background with its size: 5874153-2644x2454. Mixbook has no way to look one up, and the size
@@ -78,7 +78,7 @@ export const photosOn = (project: Project, pages: Page[]): Photo[] =>
   slotsOf(pages.flatMap((p) => p.content_items)).flatMap((s) => project.photos.find((p) => p.id === s.photo?.id) ?? []);
 
 /** A text that Mixbook fills in, such as the name of a month, stays as it is. */
-const isFilledIn = (item: Item): boolean => Boolean(item.text_document?.doc.includes('variable='));
+export const isFilledIn = (item: Item): boolean => Boolean(item.text_document?.doc.includes('variable='));
 const wordsOf = (item: Item): string => (item.text_document ? readText(item.text_document.doc).trim() : '');
 /** How large the words of a text are, or could be in an empty one. */
 const sizeOfText = (item: Item): number => (wordsOf(item) ? readStyle(item.text_document!.doc).size : item.rel_height * POINTS_PER_UNIT);

@@ -44,6 +44,7 @@ export const REST = {
   cart: { method: 'GET', path: '/v2/my/cart/show' },
   syncCartItem: { method: 'POST', path: '/v2/my/cart/sync_item', write: true },
   cartShippingMethod: { method: 'GET', path: '/v2/my/cart/set_shipping_method', write: true },
+  cartShippingAddress: { method: 'GET', path: '/v2/my/cart/set_shipping_address', write: true },
   cartCoupon: { method: 'GET', path: '/v2/my/cart/set_coupon', write: true },
 } as const satisfies Record<string, Endpoint>;
 
