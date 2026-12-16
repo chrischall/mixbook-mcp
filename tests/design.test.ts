@@ -73,6 +73,22 @@ describe('mixbook_set_layout', () => {
     expect(at(1).content_items.map((i) => i.id).filter((id) => id! < 10)).toEqual([1, 2, 3]);
   });
 
+  it('moves words that have no box off a photo, and names the ones that cannot go', async () => {
+    const small = { rel_width: 0.3, rel_height: 0.1 };
+    const photo = photoItem(0, null, { rel_x: 0, rel_y: -0.2, rel_width: 1, rel_height: 0.6 });
+    fake.layouts = [layout('top', [[1, [photo]]])];
+    withPages([page(1, [textItem(1, 'Move me', { ...small, rel_y: 0 }), textItem(2, 'Me too', { ...small, rel_y: 0.05 }), textItem(3, 'Tilted', { ...small, rotation: 45 }), textItem(4, 'Too wide', { rel_width: 0.99, rel_height: 0.1 }), textItem(5, 'Below', { ...small, rel_y: 0.4 })])]);
+    expect((await run('set_layout', { page: 1, layout_id: 'top' })).words_on_photos).toEqual(['Tilted', 'Too wide']);
+    const place = (text: string) => at(1).content_items.find((i) => i.text_document && readText(i.text_document.doc) === text)!;
+    const [one, two] = [place('Move me'), place('Me too')];
+    for (const moved of [one, two]) expect(moved.rel_y).toBeGreaterThanOrEqual(0.15);
+    expect(Math.abs(one.rel_x - two.rel_x) >= 0.3 || Math.abs(one.rel_y - two.rel_y) >= 0.1).toBe(true);
+    expect(place('Below')).toMatchObject({ id: 5, rel_y: 0.4 });
+    // Words that were made for a photo may be white.
+    withPages([page(1, [photoItem(1, 21), textItem(2, 'On it', small)])]);
+    expect((await run('set_layout', { page: 1, layout_id: 'top' })).words_on_photos).toEqual(['On it']);
+  });
+
   it('gives the page the background of the layout', async () => {
     withPages([page(1, []), page(2, [])]);
     const picture = { id: null, client_id: 'x', background_alpha: 0.5, is_flipped: true, background: { id: 72, width: 600, height: 300 } };
@@ -127,7 +143,7 @@ describe('mixbook_search_layouts', () => {
       layout('cover', [[-1, [photoItem(0, null)]]], { is_thematic: true }),
     ];
     expect(await run('search_layouts', { page: 1 })).toEqual({
-      project_id: '11', page: 'page 1', matches: 2, layouts: [{ picture: 1, layout_id: 'worded', photo_slots: 1, texts: 1 }, { picture: 2, layout_id: 'plain', photo_slots: 1, texts: 0 }],
+      project_id: '11', page: 'page 1', matches: 2, layouts: [{ picture: 1, layout_id: 'worded', photo_slots: 1, texts: 1 }, { picture: 2, layout_id: 'plain', photo_slots: 1, texts: 0, words_on_photos: ['Hello'] }],
     });
     expect(await pictures('search_layouts', { page: 1 })).toBe(1);
     expect((await run('search_layouts', { page: 1, with_text: false })).layouts.map((l: any) => l.layout_id)).toEqual(['plain']);

@@ -50,7 +50,7 @@ Recorded in the same editor, and used by `src/design.ts` (live 2026-12-15, on a 
 - `aspect_ratio` of a layout can differ from the product's. Photos and boxes are then stretched to the page; of texts and stickers only the place changes.
 - The editor puts a photo in the slot whose shape is nearest, with a bonus of 2 for the same orientation, slot by slot.
 - A background goes 0.035625 past each edge. The editor mirrors a picture on left pages and the spine, and changes the spine with the front cover. A layout does not change the spine.
-- A foil sticker on a product without foil is drawn white by Mixbook.
+- **The colors of a picture are one color matrix** (`effects[0]`): the saved `color_matrix`, then saturation, tint, luminance, contrast, and last `color`, which makes a sticker all one color. A less opaque `color` gives a lighter one: white at 0.3 is plain white. `src/render.ts` gives the same numbers as the editor's code, and the same picture as Mixbook for a card cover with a white sticker and a book cover with a tinted photo.
 
 **Two editors can be open on one project.** The editor saves by itself, also when it closes. A page that did not change is sent as its id only, so the save of one editor kept the change that another had made to a different page. Two changes to the same page were not tried. `POST /api/projects/:id/heartbeat` {from, build_number} answers `is_stale_version` and the photos added since.
 

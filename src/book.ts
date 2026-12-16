@@ -80,7 +80,7 @@ export interface Item extends Json {
   date?: string;
   start_date?: string;
   background_alpha?: number | null;
-  effects?: Array<{ color_matrix?: string | null; saturation?: number; luminance?: number; contrast?: number; color?: unknown; tint_percentage?: number }> | null;
+  effects?: Array<{ color_matrix?: string | null; saturation?: number; luminance?: number; contrast?: number; color?: string | number | null; tint_color?: number; tint_percentage?: number }> | null;
 }
 
 /** What lies under a page: a color, or a picture on top of one. */
