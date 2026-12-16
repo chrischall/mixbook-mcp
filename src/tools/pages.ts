@@ -136,6 +136,7 @@ export function registerPageTools(server: McpServer, client: MixbookClient): voi
     {
       description:
         'Put pages back as they were before mixbook_arrange_pages, mixbook_set_photos, mixbook_set_layout, mixbook_change_theme, mixbook_autofill or mixbook_undo changed them. ' +
+        'After mixbook_autofill or mixbook_change_theme, pages added since are removed; the preview names them. ' +
         'mixbook_get_project lists the versions that are kept, the last ten of each project. Everything done to those pages since is lost, but this can be undone too. ' +
         `Other pages stay as they are, and the items get new ids. ${CONFIRMED}`,
       inputSchema: z.object({
@@ -158,22 +159,27 @@ export function registerPageTools(server: McpServer, client: MixbookClient): voi
       const needed = [...new Set(version.pages.flatMap((p) => p.content_items.flatMap((i) => i.photo?.id ?? [])))];
       const missing = needed.filter((id) => !project.photos.some((p) => p.id === id));
       const { before, pages } = describeVersion(version);
+      const positions = version.pages.map((p) => p.position);
+      // Such as those of mixbook_place_photos. Left there, they would hold photos twice and can cost extra.
+      const isAdded = (p: Page) => version.whole && !positions.includes(p.position);
+      const removed = project.pages.filter(isAdded).map((p) => pageName(p.position));
+      const pages_removed = removed.length ? { pages_removed: removed } : {};
       const gate = await confirmWrite(ctx, {
         tool: 'mixbook_undo',
         action: 'mixbook.project.undo',
-        summary: `Put ${pages.length} page(s) of "${project.name}" back as they were before ${before}`,
+        summary: `Put ${pages.length} page(s) of "${project.name}" back as they were before ${before}${removed.length ? `, and remove ${removed.length} page(s) added since` : ''}`,
         account: undefined,
         target: `${project_id}@${project.modified_at}`,
-        payload: { project_id, ...describeVersion(version), ...(missing.length ? { photos_to_add_first: missing } : {}) },
+        payload: { project_id, ...describeVersion(version), ...pages_removed, ...(missing.length ? { photos_to_add_first: missing } : {}) },
         confirmToken,
       });
       if (gate) return gate;
       const { project: ready } = await withPhotos(client, project, needed.map(String), 'It was deleted, so those pages cannot be put back. No page was changed.');
-      const positions = version.pages.map((p) => p.position);
-      const undo_version = client.versions.add(ready, ready.pages.filter((p) => positions.includes(p.position)), 'mixbook_undo');
+      const undo_version = client.versions.add(ready, ready.pages.filter((p) => isAdded(p) || positions.includes(p.position)), 'mixbook_undo');
       // No calendar is unfinished here: the change that is undone was a save, which finished it.
-      await client.saveProject(ready.id, replaceBody(ready, asNew(version.pages), version.template));
-      return minifiedResult({ project_id, undo_version, contents: outlineBook(await client.project(project_id), positions) });
+      // A page that a save leaves out is deleted.
+      await client.saveProject(ready.id, replaceBody({ ...ready, pages: ready.pages.filter((p) => !isAdded(p)) }, asNew(version.pages), version.template));
+      return minifiedResult({ project_id, undo_version, ...pages_removed, contents: outlineBook(await client.project(project_id), positions) });
     },
   );
 
