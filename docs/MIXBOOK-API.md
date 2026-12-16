@@ -25,7 +25,24 @@ It has no better interface than the one used here. Recorded in the iPad app on a
 - For the pages it opens the website's editor inside the app: `GET /editor?pid=…&isTablet=…`, with the same bearer. From there on it is the website: cookies, `x-csrf-token`, `my/projects/:id/content` and `/configuration`, `/api/events`, `/api/layouts`.
 - `ConversionTracking` is a poll for tracking events and can be ignored.
 
-Not recorded: a save, adding an event, making a card, the cart and the sign-in in the app.
+- Order opens `/checkout?pid=…`, the website's review page: `my/pages/cart_add` for the page, `my/cart/preview` for the price, `delivery_estimates/calculate`, and for a card the same choice of blank or printed envelopes. Opening it adds nothing to the cart.
+
+Not recorded: Add to cart, adding an event and the sign-in in the app.
+
+## Changing the design of a project
+
+Recorded in the same editor on a test book, and not used by this server. All of them only fetch; the change itself is the usual `PUT /api/projects/:id`.
+
+| For | Request |
+|---|---|
+| Another theme | `POST /api/v2/creation/generate_change_theme_preview` {project_id, template_id, scope} answers `preview`, every page in the new theme with the photos placed. It replaces all pages. The themes are in `GET /api/tag_groups/:name` |
+| Layouts | `GET /api/layouts?product_id&project_template_id`, and `/api/layouts/rank` for their order (about 1,200) |
+| Cover designs ("Shuffle") | `GET /api/layouts/generate_cover_layouts?project_id`, front and back together |
+| Stickers | `GET /api/stickers?q&limit&offset&project_id`, `/api/stickers/recommended?theme_id` |
+| Backgrounds | `GET /api/backgrounds/recommended?theme_id` |
+| Ready-made captions | `GET /api/text_captions`, short and long, in 10 categories |
+
+**Two editors can be open on one project.** The editor saves by itself, also when it closes. A page that did not change is sent as its id only, so the save of one editor kept the change that another had made to a different page. Two changes to the same page were not tried. `POST /api/projects/:id/heartbeat` {from, build_number} answers `is_stale_version` and the photos added since.
 
 ## Sign-in
 
