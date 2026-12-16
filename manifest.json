@@ -167,6 +167,34 @@
       "description": "Put a photo in one slot, centered and cropped to fill it"
     },
     {
+      "name": "mixbook_change_theme",
+      "description": "Put a book in another theme, with its photos and most of its words (confirm-gated; cannot be undone)"
+    },
+    {
+      "name": "mixbook_search_layouts",
+      "description": "Find layouts for a page, shown with its own photos and words"
+    },
+    {
+      "name": "mixbook_set_layout",
+      "description": "Give a page, or two facing pages, another layout"
+    },
+    {
+      "name": "mixbook_search_art",
+      "description": "Find stickers and backgrounds by a word, or the ones that go with the theme"
+    },
+    {
+      "name": "mixbook_add_sticker",
+      "description": "Put a sticker on a page"
+    },
+    {
+      "name": "mixbook_remove_sticker",
+      "description": "Take a sticker off a page"
+    },
+    {
+      "name": "mixbook_set_background",
+      "description": "Give pages a background picture or color"
+    },
+    {
       "name": "mixbook_list_events",
       "description": "List the holidays and saved events, with the date each has in a calendar."
     },

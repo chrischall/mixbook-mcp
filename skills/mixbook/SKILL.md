@@ -64,6 +64,14 @@ To add photos later, use `mixbook_place_photos`: it fills the empty slots and le
 
 Tell the user before they order: **the page pictures here are drawn by this server, not by Mixbook.** They should page through the project on mixbook.com first, and the order is placed there.
 
+## Changing how it looks
+
+Show the user the pictures and let them choose. Then look at the result with `mixbook_show_pages`.
+
+- **One page:** `mixbook_search_layouts` draws the page in up to 12 layouts, numbered, with its own photos and words. `mixbook_set_layout` uses one. Without `photos` it finds layouts with as many slots as the page has photos; ask for more to make room. `both_pages` is for two facing pages, also for a picture across both. If the answer has `words_of_the_sample`, change or clear those texts: they would print.
+- **Backgrounds and stickers:** `mixbook_search_art` finds them by a word, or without one those that suit the theme. `mixbook_set_background` takes a picture or a color for any number of pages; `mixbook_add_sticker` puts a sticker at a place and size you give. To move a sticker, remove it and add it again.
+- **The whole book:** pass a `template_id` from `mixbook_search_themes` to `mixbook_show_pages` to see pages in that theme first. `mixbook_change_theme` then makes every page anew, which cannot be undone. It keeps the photos on the pages, but some texts change or go, above all the cover title: it returns them in `texts_changed`, so put them right with `mixbook_set_text`. Change the theme before layouts and stickers, because those go with it. Calendars, cards and wall prints cannot change it: make a new project with the same photos.
+
 ## Calendars
 
 Ask which month it starts with and pass it as `starting_month` ("2027-03"); it cannot be changed later. Then:
@@ -97,7 +105,7 @@ Every tool that changes something is confirmation-gated. Asks the user to confir
 - Operator settings: `MCP_CONFIRM_MODE` (`ask-user`, the default; `auto` lets the model use the token after reviewing the preview; `refuse` disables the token fallback) and `MCP_CONFIRM_ELICITATION=off` for a client that advertises prompts but never shows them. The full contract is [CONFIRM-TOKEN.md](https://github.com/chrischall/mcp-utils/blob/main/docs/CONFIRM-TOKEN.md).
 <!-- /fleet:confirm -->
 
-Here that means `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_autofill`, `mixbook_add_to_cart` and `mixbook_remove_from_cart`. The other changes can be put back by calling a tool again, so they happen at once: make them only when the user asked.
+Here that means `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_autofill`, `mixbook_change_theme`, `mixbook_add_to_cart` and `mixbook_remove_from_cart`, and `mixbook_place_photos` when new pages cost extra. The other changes happen at once, and most can be put back by calling a tool again (a layout cannot: the old arrangement is not kept), so make them only when the user asked.
 
 ## Projects and orders
 
@@ -109,10 +117,10 @@ Here that means `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_autof
 <!-- fleet:context-groups -->
 ## In context groups
 
-Mixbook is a member of the **family** group (mcp-host context groups): 30 of 31 tools carry `_meta.mint`; `mixbook_healthcheck` carries none.
+Mixbook is a member of the **family** group (mcp-host context groups): 37 of 38 tools carry `_meta.mint`; `mixbook_healthcheck` carries none.
 
 - Nothing here answers **what's new** or **what's due** or **what's on**.
 - Every other hinted tool, by intent:
-  - **lookup:** `mixbook_list_products`, `mixbook_search_themes`, `mixbook_list_photos`, `mixbook_list_projects`, `mixbook_get_project`, `mixbook_show_pages`, `mixbook_list_events`, `mixbook_list_addresses`, `mixbook_get_cart`, `mixbook_list_orders`
-  - **change:** `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_upload_slots`, `mixbook_create_project`, `mixbook_add_photos`, `mixbook_autofill`, `mixbook_place_photos`, `mixbook_set_text`, `mixbook_set_photo`, `mixbook_rename_project`, `mixbook_archive_project`, `mixbook_restore_project`, `mixbook_add_events`, `mixbook_remove_events`, `mixbook_set_day_photo`, `mixbook_add_address`, `mixbook_add_to_cart`, `mixbook_remove_from_cart`, `mixbook_set_shipping_method`, `mixbook_apply_coupon`
+  - **lookup:** `mixbook_list_products`, `mixbook_search_themes`, `mixbook_list_photos`, `mixbook_list_projects`, `mixbook_get_project`, `mixbook_show_pages`, `mixbook_search_layouts`, `mixbook_search_art`, `mixbook_list_events`, `mixbook_list_addresses`, `mixbook_get_cart`, `mixbook_list_orders`
+  - **change:** `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_upload_slots`, `mixbook_create_project`, `mixbook_add_photos`, `mixbook_autofill`, `mixbook_place_photos`, `mixbook_set_text`, `mixbook_set_photo`, `mixbook_rename_project`, `mixbook_archive_project`, `mixbook_restore_project`, `mixbook_change_theme`, `mixbook_set_layout`, `mixbook_add_sticker`, `mixbook_remove_sticker`, `mixbook_set_background`, `mixbook_add_events`, `mixbook_remove_events`, `mixbook_set_day_photo`, `mixbook_add_address`, `mixbook_add_to_cart`, `mixbook_remove_from_cart`, `mixbook_set_shipping_method`, `mixbook_apply_coupon`
 <!-- /fleet:context-groups -->

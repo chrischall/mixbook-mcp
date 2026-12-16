@@ -1,7 +1,7 @@
 import { CONFIRM_FLOW_SENTENCE, CONFIRM_INJECTION_RULE, McpToolError, mintMeta } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import { finishCalendar } from '../calendar.js';
-import { editItemsBody, type Item, type Page, type Photo, type Project } from '../book.js';
+import { editBody, type Edit, type Photo, type Project } from '../book.js';
 import type { MixbookClient } from '../client.js';
 
 /** A refusal the user can act on: what went wrong, and what to do about it. */
@@ -33,11 +33,15 @@ export async function pictures(client: MixbookClient, urls: Array<string | null 
   return loaded.filter((p) => p !== undefined).map(imageContent);
 }
 
-/** Save changed and added items and pages. A calendar that Mixbook left unfinished is finished with it. */
-export const saveEdit = (client: MixbookClient, project: Project, edit: { changes: Map<Item, object>; added?: Page[]; lists?: Map<Page, Item[]> }): Promise<void> => {
-  const { changes, lists } = finishCalendar(project, edit);
-  return client.saveProject(project.id, editItemsBody(project, changes, edit.added, lists));
-};
+/** Save changes to a project. A calendar that Mixbook left unfinished is finished with it. */
+export const saveEdit = (client: MixbookClient, project: Project, edit: Edit): Promise<void> =>
+  client.saveProject(project.id, editBody(project, { ...edit, ...finishCalendar(project, edit) }));
+
+/** The project to work on, as every tool asks for it. */
+export const projectId = idArg.describe('The project_id from mixbook_list_projects or mixbook_create_project.');
+
+/** A page, by its number or by the name mixbook_get_project gives it. */
+export const pageArg = z.union([z.string().min(1), z.number().int().positive()]).transform(String);
 
 /** A photo of the project, which is added to it first if it is only on the account. */
 export async function withPhoto(client: MixbookClient, project: Project, photoId: string): Promise<{ project: Project; photo: Photo }> {

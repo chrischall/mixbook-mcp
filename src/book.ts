@@ -11,6 +11,8 @@ type Json = Record<string, unknown>;
 /** A photo, sticker or background picture, with copies of it in several sizes. */
 export interface Asset {
   id: number;
+  width?: number;
+  height?: number;
   urls?: Array<{ width: number; height: number; url: string | null }>;
   is_foil?: boolean;
 }
@@ -81,10 +83,22 @@ export interface Item extends Json {
   effects?: Array<{ color_matrix?: string | null; saturation?: number; luminance?: number; contrast?: number; color?: unknown; tint_percentage?: number }> | null;
 }
 
+/** What lies under a page: a color, or a picture on top of one. */
+export interface Background extends Json {
+  id: number | null;
+  client_id: string;
+  rel_x?: number;
+  rel_y?: number;
+  rel_width?: number;
+  rel_height?: number;
+  background?: Asset | null;
+  style?: ItemStyle | null;
+}
+
 export interface Page {
   id: number | null;
   position: number;
-  background: (Json & { id: number | null; client_id: string }) | null;
+  background: Background | null;
   content_items: Item[];
 }
 
@@ -93,7 +107,7 @@ export interface Project {
   name: string;
   modified_at: string;
   creator: { id: number };
-  template: { id: number; name?: string };
+  template: { id: number; name?: string; theme?: { id: number } | null };
   intended_product: { id: number; descriptive_name?: string; marketing_name?: string; width: number; height: number; effective_aspect_ratio: number };
   photos: Photo[];
   pages: Page[];
@@ -192,8 +206,8 @@ const refs = (ids: number[]) => [...new Set(ids)].map((id) => ({ id }));
 const keepPage = (page: Page): Json => ({ id: page.id, client_id: `page-${page.id}` });
 
 function saveBody(project: Project, pages: Json[], used: Page[], trigger: string): Json {
-  const stickers = used.flatMap((p) => p.content_items.flatMap((i) => (i.sticker as { id: number } | undefined)?.id ?? []));
-  const backgrounds = used.flatMap((p) => (p.background?.background as { id: number } | undefined)?.id ?? []);
+  const stickers = used.flatMap((p) => p.content_items.flatMap((i) => i.sticker?.id ?? []));
+  const backgrounds = used.flatMap((p) => p.background?.background?.id ?? []);
   return {
     trigger,
     project: {
@@ -216,28 +230,40 @@ function saveBody(project: Project, pages: Json[], used: Page[], trigger: string
 }
 
 /**
- * A save that changes some items, may add pages, and leaves the rest of the project alone. `lists` has the items of the
- * pages that gain or lose some: one without an id is new, and one left out is taken off.
+ * What to change in a project. `lists` has the items of the pages that gain or lose some: one without an id is new, and
+ * one left out is taken off.
  */
-export function editItemsBody(project: Project, changes: Map<Item, object>, added: Page[] = [], lists: Map<Page, Item[]> = new Map()): Json {
+export interface Edit {
+  changes?: Map<Item, object>;
+  added?: Page[];
+  lists?: Map<Page, Item[]>;
+  backgrounds?: Map<Page, Background>;
+}
+
+/** A save that makes some changes and leaves the rest of the project alone. */
+export function editBody(project: Project, { changes = new Map(), added = [], lists = new Map(), backgrounds = new Map() }: Edit): Json {
   const creator = only(project.creator);
+  const touched = (p: Page) => lists.has(p) || backgrounds.has(p) || p.content_items.some((i) => changes.has(i));
   const pages = project.pages.map((p): Json => {
-    if (!lists.has(p) && !p.content_items.some((i) => changes.has(i))) return keepPage(p);
+    if (!touched(p)) return keepPage(p);
     const saved = (i: Item, at: number): Json => {
       if (i.id === null) return newItem(i, creator);
       // Mixbook answers an error for a page whose first item is a text it still has in the old format.
       const { is_old_text, ...item } = i;
       return changes.has(i) || (is_old_text && at === 0) ? { ...item, creator, ...changes.get(i) } : { id: i.id, client_id: i.client_id, type: i.type };
     };
+    const under = backgrounds.get(p);
+    const old = p.background && { id: p.background.id, client_id: p.background.client_id };
     return {
       ...keepPage(p),
       position: p.position,
       creator,
-      background: p.background && { id: p.background.id, client_id: p.background.client_id },
+      background: under ? { ...newBackground(under, creator), ...old } : old,
       content_items: (lists.get(p) ?? p.content_items).map(saved),
     };
   });
-  return saveBody(project, [...pages, ...added.map((p) => newPage(p, creator))], added, 'autosave');
+  const changed = project.pages.filter(touched).map((p) => ({ ...p, background: backgrounds.get(p) ?? p.background, content_items: lists.get(p) ?? p.content_items }));
+  return saveBody(project, [...pages, ...added.map((p) => newPage(p, creator))], [...changed, ...added], 'autosave');
 }
 
 const photoChange = (slot: Item, photo: Photo): Json => ({ photo: only(photo), ...fillSlot(slot, photo) });
@@ -311,7 +337,8 @@ export function extraPages(project: Project, photos: Photo[], most: number): { a
 /** An item as autofill returned it, ready to be saved as a new one. */
 function newItem(item: Json, creator: { id: number }): Json {
   const { id: _id, is_old_text: _old, style, logo, ...rest } = item as Json & { style?: Json; logo?: { id: number } };
-  const made: Json = { ...rest, client_id: randomUUID(), creator };
+  // Two halves of a picture name each other by these ids.
+  const made: Json = { ...rest, client_id: item.related_item_client_id ? item.client_id : randomUUID(), creator };
   if (style) {
     const { id: _styleId, shape, ...look } = style as Json & { shape?: { id: number } };
     made.style = { ...look, client_id: randomUUID(), shape: shape ? only(shape) : null };
@@ -324,7 +351,7 @@ function newItem(item: Json, creator: { id: number }): Json {
   return made;
 }
 
-function newBackground(background: Json | null, creator: { id: number }): Json | null {
+function newBackground(background: Background | null, creator: { id: number }): Json | null {
   if (!background) return null;
   // The editor leaves these four out of a background.
   const { type: _t, overflow: _o, related_item_id: _r, related_item_client_id: _c, ...rest } = newItem(background, creator);
@@ -339,8 +366,8 @@ const newPage = (page: Page, creator: { id: number }): Json => ({
   content_items: page.content_items.map((i) => newItem(i, creator)),
 });
 
-/** A save that replaces the project's pages with the ones autofill laid out. */
-export function autofillBody(project: Project, filled: Page[]): Json {
+/** A save that replaces the project's pages with ones that Mixbook laid out, in another design if one is given. */
+export function replaceBody(project: Project, filled: Page[], templateId = project.template.id): Json {
   const creator = only(project.creator);
   const current = new Map(project.pages.map((p) => [p.position, p]));
   const pages = filled.map((page): Json => {
@@ -348,5 +375,5 @@ export function autofillBody(project: Project, filled: Page[]): Json {
     return { ...newPage(page, creator), ...(old ? keepPage(old) : {}) };
   });
   const untouched = project.pages.filter((p) => !filled.some((f) => f.position === p.position));
-  return saveBody(project, [...pages, ...untouched.map(keepPage)], filled, 'autofill');
+  return saveBody({ ...project, template: { id: templateId } }, [...pages, ...untouched.map(keepPage)], filled, 'autofill');
 }

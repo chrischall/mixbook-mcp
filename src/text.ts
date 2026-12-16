@@ -5,7 +5,7 @@
 import { McpToolError } from '@chrischall/mcp-utils';
 
 /** A font size is in points; this many make one page unit (the page's shorter side). */
-const POINTS_PER_UNIT = 576;
+export const POINTS_PER_UNIT = 576;
 /** The editor keeps 3 points clear at the left and right of a text box. */
 const SIDE_PADDING = (2 * 3) / POINTS_PER_UNIT;
 const SMALLEST_SIZE = 8;

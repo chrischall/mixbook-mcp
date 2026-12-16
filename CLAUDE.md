@@ -25,6 +25,10 @@ An MCP server for Mixbook. It makes photo books, calendars, cards, labels and wa
 - **`src/render.ts` copies the rules of Mixbook's editor.** Mixbook cannot draw a page for anyone else. Anything not drawn must be named in `missing`, never skipped in silence. After a change, compare a page with Mixbook's picture of it (see the docs).
 - **A picture across two pages is two linked items** (`related_item_id`). `placePhoto` changes both; `photoSlots` counts them once.
 - **A new calendar is unfinished:** some months have no grid of days, and the year is wrong after New Year, until Mixbook's editor opens it. `saveEdit` finishes it with any save, so always save through `saveEdit`.
+- **A layout is never applied the way the editor does it:** the editor drops stickers and words it thinks are untouched. `applyLayout` keeps them, refuses to lose a photo, and names sample words that stay. Keep that.
+- **Two new linked halves need each other's `client_id`** (`related_item_client_id`), so `newItem` keeps the id of those. Every other new item gets a fresh one.
+- **A theme change is for books only.** For a calendar or a card Mixbook answers a 20-page book.
+- **There is no lookup of one sticker or background,** so the ids of the tools carry its size (`artId`).
 - **Holidays dated 2011 have no known date.** Never move one to the calendar's year.
 - **Mixbook checks nothing about envelopes**: not the recipient, not the size, and not a recipient's address. The tools check or say so.
 - **Autofill is for books only.** It answers a server error for everything else.

@@ -40,7 +40,8 @@ export function daysOf(year: number, month: number) {
   return Array.from({ length: new Date(Date.UTC(year, month, 0)).getUTCDate() }, (_, i) => ({ day: i + 1, column: (before + i) % 7, row: Math.floor((before + i) / 7) }));
 }
 
-const plainStyle = (fill_color: number, fill_alpha: number) => ({
+/** A box without a border or a shadow. */
+export const plainStyle = (fill_color: number, fill_alpha: number) => ({
   border_alpha: 0, border_color: 0, border_thickness: 0, fill_alpha, fill_color, transparency_alpha: 1, drop_shadow_alpha: 0, drop_shadow_angle: 0,
   drop_shadow_blur_x: 0, drop_shadow_blur_y: 0, drop_shadow_color: 0, drop_shadow_strength: 0.75, drop_shadow_distance: 0, shape: { id: 1 },
 });

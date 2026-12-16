@@ -5,8 +5,14 @@ import { GRAPHQL, REST } from '../src/api.js';
 describe('what this server can send', () => {
   it('is exactly this', () => {
     expect(Object.values(REST).map((e) => `${e.method} ${e.path}`).sort()).toEqual([
+      'GET /backgrounds',
+      'GET /backgrounds/recommended',
       'GET /events',
       'GET /events/holidays/:year/:month',
+      'GET /layouts',
+      'GET /layouts/cover_layouts_by_origin_tag_group',
+      'GET /stickers',
+      'GET /stickers/recommended',
       'GET /v2/my/addresses/list',
       'GET /v2/my/addresses/recipients',
       'GET /v2/my/cart/set_coupon',
@@ -18,6 +24,7 @@ describe('what this server can send', () => {
       'GET /v2/products',
       'POST /events',
       'POST /projects/:id/autofill',
+      'POST /v2/creation/generate_change_theme_preview',
       'POST /v2/my/addresses/create',
       'POST /v2/my/cart/sync_item',
       'POST /v2/my/photos/batch_destroy',

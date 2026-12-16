@@ -5,11 +5,10 @@
 import { DAY_EVENT, WEEKDAYS_HEIGHT, daysOf, onDay } from './calendar.js';
 import type { Asset, Item, ItemStyle, Page, PathCommand, Project } from './book.js';
 import type { FontLibrary } from './fonts.js';
-import { styledWords, type TextStyle } from './text.js';
+import { POINTS_PER_UNIT, styledWords, type TextStyle } from './text.js';
 
 /** SVG units to one page unit, which is the page's shorter side. The editor uses the same. */
 const UNIT = 10_000;
-const POINTS_PER_UNIT = 576;
 /** The editor keeps 3 points clear at the top and left of a text box. */
 const TEXT_PADDING = (3 / POINTS_PER_UNIT) * UNIT;
 const HEART = 8;

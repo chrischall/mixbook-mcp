@@ -31,16 +31,26 @@ Not recorded: Add to cart, adding an event and the sign-in in the app.
 
 ## Changing the design of a project
 
-Recorded in the same editor on a test book, and not used by this server. All of them only fetch; the change itself is the usual `PUT /api/projects/:id`.
+Recorded in the same editor, and used by `src/design.ts` (live 2026-12-15, on a test book, calendar and card). All of them only fetch; the change itself is the usual `PUT /api/projects/:id`.
 
 | For | Request |
 |---|---|
-| Another theme | `POST /api/v2/creation/generate_change_theme_preview` {project_id, template_id, scope} answers `preview`, every page in the new theme with the photos placed. It replaces all pages. The themes are in `GET /api/tag_groups/:name` |
-| Layouts | `GET /api/layouts?product_id&project_template_id`, and `/api/layouts/rank` for their order (about 1,200) |
-| Cover designs ("Shuffle") | `GET /api/layouts/generate_cover_layouts?project_id`, front and back together |
-| Stickers | `GET /api/stickers?q&limit&offset&project_id`, `/api/stickers/recommended?theme_id` |
-| Backgrounds | `GET /api/backgrounds/recommended?theme_id` |
-| Ready-made captions | `GET /api/text_captions`, short and long, in 10 categories |
+| Another theme | `POST /api/v2/creation/generate_change_theme_preview` {project_id, template_id, scope: "full"} answers `preview`, every page in the new theme with the photos placed, all without ids. Books only: for a calendar or card it answers a 20-page book |
+| Layouts | `GET /api/layouts?product_id&project_template_id`: 1,178 for a book (7 MB), 127 for a calendar or card. `/api/layouts/rank` gives almost the same order, so it is not used |
+| Cover designs | `GET /api/layouts/cover_layouts_by_origin_tag_group?project_id`: a front and a back cover in each, 53 to 76 |
+| "Shuffle" of the cover | `GET /api/layouts/generate_cover_layouts?project_id`. Not used: no fixed ids, and nothing for calendars and cards |
+| Stickers | `GET /api/stickers?q&limit&offset&project_id` (a 500 without `q`), `/api/stickers/recommended?theme_id` |
+| Backgrounds | `GET /api/backgrounds?q&limit&offset&project_id`, `/api/backgrounds/recommended?theme_id` |
+| Ready-made captions | `GET /api/text_captions`, short and long, in 10 categories. Not used |
+
+- `theme_id` is `template.theme.id` of the project, not the template's id. `/stickers/:id` and `/backgrounds/:id` are 404.
+- **A theme change keeps the photos on the pages and loses some words.** Photos on no page stay so, and empty slots go. "Own words 3" became "OWN WORDS" and "2" in one theme and the cover title went in another. Capitals follow the theme.
+- **A layout has a sample in it:** photo slots may hold a photo, and text boxes words such as "THE HARPER FAMILY" or a school's name. A theme's layout for a cover has the position of that cover. The plain ones have empty text boxes without a look, and for calendars and cards without a document.
+- A two-page layout has two pages. The halves of a picture across them name each other in `related_item_client_id`, also in the save.
+- `aspect_ratio` of a layout can differ from the product's. Photos and boxes are then stretched to the page; of texts and stickers only the place changes.
+- The editor puts a photo in the slot whose shape is nearest, with a bonus of 2 for the same orientation, slot by slot.
+- A background goes 0.035625 past each edge. The editor mirrors a picture on left pages and the spine, and changes the spine with the front cover. A layout does not change the spine.
+- A foil sticker on a product without foil is drawn white by Mixbook.
 
 **Two editors can be open on one project.** The editor saves by itself, also when it closes. A page that did not change is sent as its id only, so the save of one editor kept the change that another had made to a different page. Two changes to the same page were not tried. `POST /api/projects/:id/heartbeat` {from, build_number} answers `is_stale_version` and the photos added since.
 

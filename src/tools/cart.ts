@@ -5,7 +5,7 @@ import { insidePages, photoSlots } from '../book.js';
 import { findProduct, type Product } from '../catalog.js';
 import type { MixbookClient } from '../client.js';
 import { ENVELOPE_COLORS, ENVELOPE_FONTS, addressesOf, envelopeFor, isPrinted } from '../envelopes.js';
-import { CONFIRMED, DESTROY, EDIT, READ, familyMeta, idArg, refuse, usd } from './_shared.js';
+import { CONFIRMED, DESTROY, EDIT, READ, familyMeta, idArg, projectId, refuse, usd } from './_shared.js';
 
 // The cart, up to the total. Checkout, payment and ordering are not in src/api.ts, so nothing here can reach them.
 
@@ -136,7 +136,7 @@ export function registerCartTools(server: McpServer, client: MixbookClient): voi
     {
       description: `Put a project in the Mixbook cart, or change the quantity of one that is in it, and show the total. This never orders or pays. ${CONFIRMED}`,
       inputSchema: z.object({
-        project_id: idArg.describe('The project_id from mixbook_list_projects or mixbook_create_project.'),
+        project_id: projectId,
         quantity: z.number().int().min(1).max(1000).default(1).describe('How many copies. Cards are sold only in the quantities of their price list, such as 25.'),
         envelopes: envelopesArg.optional().describe('Cards only, at extra cost: print addresses on the envelopes. {} goes back to blank ones. Left out, a card that is in the cart keeps what it has.'),
         confirmToken: confirmTokenParam,

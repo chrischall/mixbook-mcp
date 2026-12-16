@@ -1,6 +1,6 @@
 # mixbook-mcp
 
-An **unofficial** [Mixbook](https://www.mixbook.com) MCP server for Claude. It finds a design, uploads your photos, makes a photo book, calendar, card, label or wall print, shows you its pages, edits its texts and photos, puts birthdays and holidays on a calendar, prints addresses on card envelopes, and puts it in the cart with the real price, on **your own account**.
+An **unofficial** [Mixbook](https://www.mixbook.com) MCP server for Claude. It finds a design, uploads your photos, makes a photo book, calendar, card, label or wall print, shows you its pages, edits its texts and photos, changes its theme, layouts, backgrounds and stickers, puts birthdays and holidays on a calendar, prints addresses on card envelopes, and puts it in the cart with the real price, on **your own account**.
 
 > **Developed and maintained by AI (Claude Code).** Use at your own discretion.
 
@@ -9,6 +9,7 @@ An **unofficial** [Mixbook](https://www.mixbook.com) MCP server for Claude. It f
 - **It never checks out.** It stops at a filled cart. Payment, checkout and ordering requests are not in the server, and a test fails if one is added.
 - **It cannot delete a project.** It archives one, and can bring it back. Deleting photos is permanent and asks first.
 - **The page pictures are drawn here**, by the rules of Mixbook's own editor, because Mixbook only has a picture of the front cover. They matched Mixbook's pictures wherever there was one to compare. Maps, tints and Mixbook's logo are left out, and the tool says so. Look through the project on mixbook.com before you order it.
+- **Changing the theme cannot be undone.** Mixbook makes every page anew and may change or drop some words, so the tool asks first and lists what changed. You can look at the book in the theme before that.
 - **Nothing made here has been printed yet.** The page layout matches what Mixbook's own editor saves, but no test order was placed.
 - **Putting a card in the cart makes Mixbook add blank envelope projects** to the account.
 - **New events and addresses are saved on the account**, and can be deleted only on mixbook.com. Mixbook does not check the address of a recipient.
@@ -50,13 +51,20 @@ Everything is optional.
 | `mixbook_upload_slots` | Hosted connector: get a signed URL to upload a photo to. |
 | `mixbook_list_projects` | List the books and other projects on the account. |
 | `mixbook_get_project` | Show a project: its front cover, and the texts and photo slots of every page. |
-| `mixbook_show_pages` | Show pictures of any pages of a project. |
+| `mixbook_show_pages` | Show pictures of any pages of a project, or of a book in another theme before you choose it. |
 | `mixbook_create_project` | Start a book, calendar, card, label or wall print from a product and a design, with your photos in it. |
 | `mixbook_add_photos` | Add photos to a project, without placing them. |
 | `mixbook_autofill` | Have Mixbook lay out the photos of a book that has none on its pages yet (confirm-gated). |
 | `mixbook_place_photos` | Put the photos that are on no page yet into the empty slots, or on new pages of a book (confirm-gated when those cost extra). |
 | `mixbook_set_text` | Change one text in a project, such as the title on the cover. |
 | `mixbook_set_photo` | Put a photo in one slot, centered and cropped to fill it. |
+| `mixbook_change_theme` | Put a book in another theme, with its photos and most of its words (confirm-gated; cannot be undone). |
+| `mixbook_search_layouts` | Find layouts for a page, shown with its own photos and words. |
+| `mixbook_set_layout` | Give a page, or two facing pages, another layout. |
+| `mixbook_search_art` | Find stickers and backgrounds by a word, or the ones that go with the theme. |
+| `mixbook_add_sticker` | Put a sticker on a page. |
+| `mixbook_remove_sticker` | Take a sticker off a page. |
+| `mixbook_set_background` | Give pages a background picture or color. |
 | `mixbook_list_events` | List the holidays and saved events, with the date each has in a calendar. |
 | `mixbook_add_events` | Print holidays, birthdays and other events on the days of a calendar. |
 | `mixbook_remove_events` | Take events off the days of a calendar. |
