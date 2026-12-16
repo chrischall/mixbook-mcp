@@ -2,7 +2,7 @@
 //
 // A calendar's page of days has one month grid (`page_month_item`). An event or a photo on a day is an item of its own,
 // as large as the day's cell, right after the grid in the list. Events stand on the bottom of the cell, one on another.
-import { calendarPage, fillSlot, inOrder, type Item, type Page, type Photo, type Project } from './book.js';
+import { calendarPage, fillSlot, inOrder, type Focus, type Item, type Page, type Photo, type Project } from './book.js';
 import { fitText, readText, type FontMetrics, type TextStyle } from './text.js';
 
 const GRID = 'page_month_item';
@@ -184,15 +184,18 @@ export function removeEvents(project: Project, ids: Set<number>): DayEdit {
 }
 
 /** Put a photo on a day in place of the one it has, or with null only take that one off. */
-export function setDayPhoto(project: Project, date: string, photo: Photo | null): DayEdit {
+export function setDayPhoto(project: Project, date: string, photo: Photo | null, focus?: Focus): DayEdit {
   const { page, cell } = dayIn(project, date)!;
   const items = page.content_items.filter((i) => !(i.type === DAY_PHOTO && i.start_date === date));
   if (photo) {
     const slot = newDayItem(DAY_PHOTO, cell, cell.height, cell.bottom, 0);
     items.push({
-      ...slot, ...fillSlot(slot, photo), photo: { id: photo.id }, start_date: asSaved(date), is_flipped: false, border_radius: 0,
+      ...slot, ...fillSlot(slot, photo, focus), photo: { id: photo.id }, start_date: asSaved(date), is_flipped: false, border_radius: 0,
       effects: [{ color_matrix: '', saturation: 1, luminance: 1, contrast: 1, color: 0, tint_percentage: 0 }],
     });
   }
-  return { lists: new Map([[page, arrange(items)]]), changes: new Map() };
+  // The editor shows the light strip behind a name only on a photo.
+  const names = items.filter((i) => i.type === DAY_EVENT && i.date === date);
+  const changes = new Map(names.map((i) => [i, { style: { ...i.style, fill_alpha: photo ? 0.5 : 0 }, event: undefined }]));
+  return { lists: new Map([[page, arrange(items)]]), changes };
 }

@@ -186,17 +186,26 @@ export function findItem(project: Project, itemId: string, kind: 'text' | 'photo
   });
 }
 
-/** Where a photo goes in its slot: centered, filling it, with the overhang cropped. */
-export function fillSlot(slot: Item, photo: Photo) {
+/** The point of a photo, from 0 to 1 each way, that a crop has in its middle, and how much closer than needed it is. */
+export interface Focus {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** Where a photo goes in its slot: filling it, with the overhang cropped, around its middle or another point. */
+export function fillSlot(slot: Item, photo: Photo, { x, y, zoom }: Focus = { x: 0.5, y: 0.5, zoom: 1 }) {
   const ratio = photo.width / photo.height;
   const wide = ratio > slot.rel_width / slot.rel_height;
-  const width = wide ? slot.rel_height * ratio : slot.rel_width;
-  const height = wide ? slot.rel_height : slot.rel_width / ratio;
+  const width = zoom * (wide ? slot.rel_height * ratio : slot.rel_width);
+  const height = zoom * (wide ? slot.rel_height : slot.rel_width / ratio);
+  // The edge of the photo never comes inside the slot.
+  const offset = (box: number, size: number, at: number) => Math.min(0, Math.max(box - size, box / 2 - at * size));
   return {
     image_width: width,
     image_height: height,
-    image_offset_x: (slot.rel_width - width) / 2,
-    image_offset_y: (slot.rel_height - height) / 2,
+    image_offset_x: offset(slot.rel_width, width, x),
+    image_offset_y: offset(slot.rel_height, height, y),
     image_rotation: 0,
   };
 }

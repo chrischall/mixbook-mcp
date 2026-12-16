@@ -149,6 +149,25 @@ describe('mixbook_remove_events', () => {
   });
 });
 
+describe('mixbook_set_events_yearly', () => {
+  it('turns the repeat on and off and keeps the name and date', async () => {
+    fake.events.push({ id: 901, name: "Ann's Birthday", date: '2027-03-11', repeat_annually: false });
+    expect(await run('mixbook_set_events_yearly', { event_ids: [900, 901], every_year: true })).toEqual({
+      every_year: true,
+      changed: [{ event_id: 901, date: '2027-03-11', name: "Ann's Birthday" }],
+      already_so: [{ event_id: 900, date: '2015-06-12', name: 'Our Anniversary' }],
+    });
+    expect(saves().map((c) => c.path)).toEqual(['/api/events/901']);
+    expect(fake.events[1]).toEqual({ id: 901, name: "Ann's Birthday", date: '2027-03-11', repeat_annually: true });
+    expect(await run('mixbook_set_events_yearly', { event_ids: [901], every_year: false })).toMatchObject({ changed: [{ event_id: 901 }] });
+    expect(fake.events[1]!.repeat_annually).toBe(false);
+  });
+  it('changes nothing when one is a holiday or not there', async () => {
+    expect((await run('mixbook_set_events_yearly', { event_ids: [900, 12], every_year: false })).error).toMatch(/no saved event 12/);
+    expect(saves()).toEqual([]);
+  });
+});
+
 describe('mixbook_set_day_photo', () => {
   it('puts a photo on a day, under its events, and takes it off again', async () => {
     await run('mixbook_add_events', { event_ids: [12] });
@@ -162,6 +181,33 @@ describe('mixbook_set_day_photo', () => {
     expect(await run('mixbook_set_day_photo', { date: '2027-03-17', photo_id: 21 })).toMatchObject({ previous_photo_id: 22 });
     expect(await run('mixbook_set_day_photo', { date: '2027-03-17', photo_id: null })).toEqual({ project_id: '11', date: '2027-03-17', photo_id: null, previous_photo_id: 21 });
     expect(on(MARCH).map((i) => i.type)).not.toContain('page_month_photo_item');
+  });
+  it('shows the light strip behind a name only while there is a photo, as the editor does', async () => {
+    await run('mixbook_add_events', { event_ids: [12], new_events: [{ date: '2027-03-18', name: 'Trip' }] });
+    const strips = () => on(MARCH).filter((i) => i.type === 'page_event_text_item').map((i) => i.style!.fill_alpha);
+    for (const i of on(MARCH)) if (i.type === 'page_event_text_item') Object.assign(i, { style: { ...i.style, fill_alpha: 0 }, event: { id: i.event_id } });
+    await run('mixbook_set_day_photo', { date: '2027-03-17', photo_id: 22 });
+    expect(strips()).toEqual([0.5, 0]);
+    const sent = saves().at(-1)!.body.project.pages.find((p: any) => p.position === MARCH).content_items.find((i: any) => i.event_id === 12);
+    expect(sent.event).toBeUndefined(); // with it, Mixbook answers an error
+    await run('mixbook_set_day_photo', { date: '2027-03-17', photo_id: null });
+    expect(strips()).toEqual([0, 0]);
+  });
+  it('crops around a point of the photo, never past its edge', async () => {
+    const crop = async (args: object) => {
+      await run('mixbook_set_day_photo', { date: '2027-03-17', photo_id: 22, ...args });
+      const { rel_width: w, rel_height: h, image_width, image_height, image_offset_x: x, image_offset_y: y } = on(MARCH)[1]!;
+      return { x: -x! / image_width!, y: -y! / image_height!, w: w / image_width!, h: h / image_height! };
+    };
+    const whole = await crop({});
+    expect(whole.x * 2 + whole.w).toBeCloseTo(1); // centered
+    expect(whole.y * 2 + whole.h).toBeCloseTo(1);
+    const close = await crop({ focus_x: 0.4, focus_y: 0.6, zoom: 2 });
+    expect([close.w, close.h]).toEqual([expect.closeTo(whole.w / 2), expect.closeTo(whole.h / 2)]);
+    expect([close.x + close.w / 2, close.y + close.h / 2]).toEqual([expect.closeTo(0.4), expect.closeTo(0.6)]);
+    const corner = await crop({ focus_x: 0, focus_y: 1, zoom: 2 });
+    expect([corner.x, corner.y + corner.h]).toEqual([expect.closeTo(0), expect.closeTo(1)]);
+    expect((await run('mixbook_set_day_photo', { date: '2027-03-17', photo_id: 22, zoom: 0.5 })).error).toBeTruthy();
   });
   it('refuses a day or photo that is not there', async () => {
     expect((await run('mixbook_set_day_photo', { date: '2027-04-01', photo_id: 21 })).error).toMatch(/2027-04-01 is not in this calendar/);

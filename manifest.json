@@ -207,6 +207,10 @@
       "description": "Take events off the days of a calendar."
     },
     {
+      "name": "mixbook_set_events_yearly",
+      "description": "Make saved events repeat every year, or stop it."
+    },
+    {
       "name": "mixbook_set_day_photo",
       "description": "Put a photo on one day of a calendar, or take it off."
     },

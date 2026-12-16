@@ -9,6 +9,7 @@ import { EDIT, READ, familyMeta, idArg, refuse, saveEdit, withPhoto } from './_s
 
 const projectId = idArg.describe('The project_id of a calendar.');
 const eventIds = z.array(idArg).max(200);
+const toSave = ({ name, date, repeat_annually }: Omit<CalendarEvent, 'id'>) => ({ 'event[name]': name, 'event[start_time]': new Date(date).toUTCString(), 'event[repeat_annually]': String(repeat_annually) });
 const show = ({ id, date, name }: DatedEvent) => ({ event_id: id, date, name });
 
 async function readCalendar(client: MixbookClient, id: string) {
@@ -18,14 +19,16 @@ async function readCalendar(client: MixbookClient, id: string) {
   return { project, months, placed: months.flatMap(({ page }) => eventsOn(page)) };
 }
 
+const ownEvents = async (client: MixbookClient) => (await client.call<{ contents: CalendarEvent[] }>('events', { query: { offset: 0, limit: 2000 } })).contents;
+
 /** Mixbook's holidays in the year from the calendar's first month, and the user's own events. */
 async function readEvents(client: MixbookClient, firstMonth: string) {
   const [year, month] = firstMonth.split('-').map(Number) as [number, number];
-  const [holidays, { contents }] = await Promise.all([
+  const [holidays, own] = await Promise.all([
     client.call<CalendarEvent[]>('holidays', { params: { year, month } }),
-    client.call<{ contents: CalendarEvent[] }>('events', { query: { offset: 0, limit: 2000 } }),
+    ownEvents(client),
   ]);
-  return { holidays, own: contents };
+  return { holidays, own };
 }
 
 const dated = (project: Project, events: CalendarEvent[]): DatedEvent[] =>
@@ -121,8 +124,7 @@ export function registerCalendarTools(server: McpServer, client: MixbookClient):
       let edit = await plan();
       const unsaved = fresh.filter(([, e]) => e.id === 0);
       for (const [event, e] of unsaved) {
-        const query = { 'event[name]': event.name, 'event[start_time]': new Date(event.date).toUTCString(), 'event[repeat_annually]': String(event.repeat_annually) };
-        e.id = (await client.call<CalendarEvent>('createEvent', { query })).id;
+        e.id = (await client.call<CalendarEvent>('createEvent', { query: toSave(event) })).id;
       }
       if (unsaved.length) edit = await plan();
       if (fresh.length) await saveEdit(client, project, edit);
@@ -150,25 +152,54 @@ export function registerCalendarTools(server: McpServer, client: MixbookClient):
   );
 
   server.registerTool(
+    'mixbook_set_events_yearly',
+    {
+      description:
+        'Make events saved on the account repeat every year, or stop it, which is "Repeat annually" on mixbook.com. A repeating event is also offered for calendars of other years. ' +
+        'This changes nothing that is printed on a calendar.',
+      inputSchema: z.object({
+        event_ids: eventIds.min(1).describe('From your_events in mixbook_list_events. Not holidays.'),
+        every_year: z.boolean(),
+      }),
+      annotations: EDIT,
+      _meta: familyMeta('change', { aliases: ['repeat birthdays annually'] }),
+    },
+    async ({ event_ids, every_year }) => {
+      const own = await ownEvents(client);
+      const missing = event_ids.filter((id) => !own.some((e) => String(e.id) === id));
+      if (missing.length) throw refuse(`there is no saved event ${missing.join(', ')}`, 'Nothing was changed. mixbook_list_events has the ids in your_events.');
+      const wanted = own.filter((e) => event_ids.includes(String(e.id)));
+      const changed = wanted.filter((e) => e.repeat_annually !== every_year);
+      for (const event of changed) await client.call('updateEvent', { params: { id: event.id }, query: toSave({ ...event, repeat_annually: every_year }) });
+      const same = wanted.filter((e) => !changed.includes(e));
+      return minifiedResult({ every_year, changed: changed.map(show), ...(same.length ? { already_so: same.map(show) } : {}) });
+    },
+  );
+
+  server.registerTool(
     'mixbook_set_day_photo',
     {
       description:
-        'Put a photo in the box of one day of a calendar, centered and cropped to fill it, or take it off. A photo that is not in the project yet is added to it. ' +
+        'Put a photo in the box of one day of a calendar, cropped to fill it, or take it off. The number of the day stays on top of it, and so does the name of an event, on a light strip. ' +
+        'The box is small, so for one person in a wider photo, set the focus on the face and zoom in, then check with mixbook_show_pages. A photo that is not in the project yet is added to it. ' +
         'Returns the previous photo, so it can be put back.',
       inputSchema: z.object({
         project_id: projectId,
         date: IsoDate.describe('A date in the calendar, such as 2027-03-17.'),
         photo_id: idArg.nullable().describe('A photo on the account, or null to take the photo off that day.'),
+        focus_x: z.number().min(0).max(1).default(0.5).describe('The point of the photo to have in the middle of the box: 0 is its left edge, 1 its right edge.'),
+        focus_y: z.number().min(0).max(1).default(0.5).describe('The same from top to bottom: 0 is the top edge.'),
+        zoom: z.number().min(1).max(10).default(1).describe('1 shows as much of the photo as fits, 2 half of that.'),
       }),
       annotations: EDIT,
       _meta: familyMeta('change', { aliases: ['photo on a birthday'] }),
     },
-    async ({ project_id, date, photo_id }) => {
+    async ({ project_id, date, photo_id, focus_x, focus_y, zoom }) => {
       const { project: before, months } = await readCalendar(client, project_id);
       const days = months.find(({ month }) => date.startsWith(month));
       if (!days) throw refuse(`${date} is not in this calendar`, `It runs from ${months[0]!.month} to ${months.at(-1)!.month}.`);
       const { project, photo } = photo_id === null ? { project: before, photo: null } : await withPhoto(client, before, photo_id);
-      await saveEdit(client, project, setDayPhoto(project, date, photo));
+      await saveEdit(client, project, setDayPhoto(project, date, photo, { x: focus_x, y: focus_y, zoom }));
       const previous = dayPhotosOn(days.page).find((p) => p.date === date);
       return minifiedResult({ project_id, date, photo_id: photo?.id ?? null, previous_photo_id: previous?.photo_id ?? null });
     },
