@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { McpToolError } from '@chrischall/mcp-utils';
+import { createTestHarness, parseToolResult } from '@chrischall/mcp-utils/test';
+import { registerHealthcheckTools } from '../src/tools/healthcheck.js';
 import { MixbookClient } from '../src/client.js';
 import { FakeMixbook, PAIR, SECRETS, json } from './_mixbook.js';
 
@@ -87,6 +89,14 @@ describe('signing in', () => {
   it('says to approve the browser extension first when that is what is missing', async () => {
     bootstrap.mockRejectedValueOnce(new Error('fetchproxy: pairing not yet approved for "mixbook-mcp". Approve pair code 1234-5678, then retry.'));
     await expect(new MixbookClient().whoAmI()).rejects.toMatchObject({ message: expect.stringContaining('1234-5678'), hint: expect.stringMatching(/approve first/) });
+  });
+
+  it('says so in the healthcheck too', async () => {
+    bootstrap.mockRejectedValue(new Error('fetchproxy: pairing not yet approved for "mixbook-mcp". Approve pair code 1234-5678, then retry.'));
+    const h = await createTestHarness((s) => registerHealthcheckTools(s, new MixbookClient()));
+    const said = parseToolResult<any>(await h.callTool('mixbook_healthcheck', {}));
+    await h.close();
+    expect(said).toMatchObject({ ok: false, error: { kind: 'no_credential', message: expect.stringContaining('1234-5678') }, hint: expect.stringMatching(/approve first/) });
   });
 
   it('still signs in when the sign-in cannot be saved, or saving is off', async () => {
