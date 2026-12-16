@@ -8,7 +8,7 @@ An **unofficial** [Mixbook](https://www.mixbook.com) MCP server for Claude. It f
 
 - **It never checks out.** It stops at a filled cart. Payment, checkout and ordering requests are not in the server, and a test fails if one is added.
 - **It cannot delete a project.** It archives one, and can bring it back. Deleting photos is permanent and asks first.
-- **The page pictures are drawn here**, by the rules of Mixbook's own editor, because Mixbook only has a picture of the front cover. They matched Mixbook's pictures wherever there was one to compare. Maps, tints and Mixbook's logo are left out, and the tool says so. Look through the project on mixbook.com before you order it.
+- **The page pictures are drawn here**, by the rules of Mixbook's own editor, because Mixbook only has a picture of the front cover. They matched Mixbook's pictures wherever there was one to compare. Maps and Mixbook's logo are left out, and the tool says so. Look through the project on mixbook.com before you order it.
 - **Changing the theme cannot be undone.** Mixbook makes every page anew and may change or drop some words, so the tool asks first and lists what changed. You can look at the book in the theme before that.
 - **Nothing made here has been printed yet.** The page layout matches what Mixbook's own editor saves, but no test order was placed.
 - **Putting a card in the cart makes Mixbook add blank envelope projects** to the account.

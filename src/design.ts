@@ -107,6 +107,27 @@ export interface NewLook {
   backgrounds: Map<Page, Background>;
   /** Words of the layout's sample that are on the page now. */
   samples: string[];
+  /** Words that are on a photo now, because the layout has no text box or other space for them. */
+  onPhotos: string[];
+}
+
+type Box = Pick<Item, 'rel_x' | 'rel_y' | 'rel_width' | 'rel_height'>;
+const overlap = (a: Box, b: Box): boolean =>
+  2 * Math.abs(a.rel_x - b.rel_x) < a.rel_width + b.rel_width && 2 * Math.abs(a.rel_y - b.rel_y) < a.rel_height + b.rel_height;
+
+/** The free place on a page that is nearest to where a text is. */
+function freeSpot(text: Item, taken: Item[], page: { width: number; height: number }): Box | undefined {
+  const STEP = 0.01;
+  const MARGIN = 0.04;
+  const along = (size: number, box: number) => {
+    const most = size / 2 - MARGIN - box / 2;
+    return most < 0 ? [] : Array.from({ length: Math.floor((2 * most) / STEP) + 1 }, (_, i) => i * STEP - most);
+  };
+  const far = (b: Box) => Math.hypot(b.rel_x - text.rel_x, b.rel_y - text.rel_y);
+  return along(page.width, text.rel_width)
+    .flatMap((rel_x) => along(page.height, text.rel_height).map((rel_y) => ({ rel_x, rel_y, rel_width: text.rel_width, rel_height: text.rel_height })))
+    .filter((spot) => !taken.some((i) => overlap(i, spot)))
+    .reduce<Box | undefined>((a, b) => (a && far(a) <= far(b) ? a : b), undefined);
 }
 
 /** Put a layout on its pages, with the photos and words they have. */
@@ -167,8 +188,21 @@ export async function applyLayout(project: Project, pages: Page[], layout: Layou
     const picture = background?.background;
     if (background) backgrounds.set(target, newBackground(project, target, picture ? { picture, alpha: background.background_alpha as number, flipped: Boolean(background.is_flipped) } : { color: background.style?.fill_color ?? 0xffffff }));
   });
+  const onPhotos: string[] = [];
+  const lists = pages.map((p, at): [Page, Item[]] => {
+    const items = [...fresh[at]!, ...own[at]!.filter(keeps)];
+    const on = (text: Item, list: Item[]) => list.some((i) => i.type === PHOTO && overlap(i, text));
+    for (const text of items.filter((i) => i.type === TEXT && own[at]!.includes(i) && !isFilledIn(i) && on(i, items))) {
+      // Words made for a photo may have a color that does not show next to it.
+      const spot = on(text, own[at]!) || text.rotation ? undefined : freeSpot(text, items.filter((i) => i !== text), page);
+      if (spot) items[items.indexOf(text)] = { ...text, ...spot, id: null, related_item_client_id: null };
+      else onPhotos.push(wordsOf(text));
+    }
+    return [p, items];
+  });
   return {
-    lists: new Map(pages.map((p, at) => [p, [...fresh[at]!, ...own[at]!.filter(keeps)]])),
+    lists: new Map(lists),
+    onPhotos,
     backgrounds,
     samples: boxes.slice(words.length).map(wordsOf).filter(Boolean),
   };

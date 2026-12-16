@@ -34,7 +34,7 @@ interface Context {
   pixels: number;
 }
 
-const color = (rgb = 0, alpha = 1): string => `rgba(${(rgb >> 16) & 255},${(rgb >> 8) & 255},${rgb & 255},${alpha})`;
+const color = (rgb = 0, alpha = 1): string => `rgba(${channels(rgb).join(',')},${alpha})`;
 const rect = (w: number, h: number, fill: string): string => `<rect width="${w}" height="${h}" fill="${fill}"/>`;
 
 function shapePath(commands: PathCommand[], w: number, h: number): string {
@@ -60,16 +60,42 @@ type Matrix = number[][];
 const times = (a: Matrix, b: Matrix): Matrix => a.map((row) => b[0]!.map((_, j) => row.reduce((sum, v, k) => sum + v * b[k]![j]!, 0)));
 const scaled = (r: number, offset = 0): Matrix => [[r, 0, 0, offset], [0, r, 0, offset], [0, 0, r, offset], [0, 0, 0, 1]];
 
+const RGB_TO_YIQ: Matrix = [[0.3086, 0.5957, 0.2115, 0], [0.6094, -0.2745, -0.5226, 0], [0.082, -0.3213, 0.3111, 0], [0, 0, 0, 1]];
+const YIQ_TO_RGB: Matrix = [[1, 1, 1, 0], [0.9178, -0.3106, -1.1455, 0], [0.6841, -0.5843, 1.7677, 0], [0, 0, 0, 1]];
+const SEPIA: Matrix = [[0.34, 0.67, 0.12, 0], [0.25, 0.67, 0.13, 0], [0.17, 0.33, 0.11, 0], [0, 0, 0, 1]];
+/** The brown that Mixbook tints with unless another color is saved. */
+const BROWN = 11303219;
+const channels = (rgb: number): number[] => [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255];
+
+/** A tint by the editor's own numbers. On a gray photo it shows no color, in Mixbook's pictures either. */
+function tinted(rgb: number, amount: number): Matrix {
+  const [r, g, b] = channels(rgb).map((c) => c / 255) as [number, number, number];
+  const [, i, q] = times(RGB_TO_YIQ, [[r], [g], [b], [b]]).map(([v]) => v! * amount) as [number, number, number];
+  return [RGB_TO_YIQ, [[1, 0, 0, 0], [0, 1 - amount, 0, 0], [0, 0, 1 - amount, 0], [0, i, q, 1]], YIQ_TO_RGB].reduce(times);
+}
+
+/** A sticker all in one color. The less opaque the saved color is, the lighter the editor makes it. */
+function recolored(saved: string | number): Matrix {
+  const [r, g, b, alpha] = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(String(saved))?.slice(1).map(Number) ?? [0, 0, 0, 1];
+  return [...[r, g, b].map((c) => Array<number>(4).fill(c! / 255 / Math.max(alpha!, 0.01) / 5)), [0, 0, 0, 1]];
+}
+
 /** The color changes of a picture, as an SVG color matrix. Undefined when there are none. */
-function colorMatrix({ color_matrix, saturation = 1, luminance = 1, contrast = 1 }: NonNullable<Item['effects']>[number]): string | undefined {
+function colorMatrix(effect: NonNullable<Item['effects']>[number]): string | undefined {
+  const { color_matrix, saturation = 1, luminance = 1, contrast = 1, color: one, tint_color: tint = BROWN, tint_percentage: amount = 0 } = effect;
   const saved = color_matrix?.trim().split(/\s+/).map(Number);
-  if (saved?.length !== 20 && saturation === 1 && luminance === 1 && contrast === 1) return undefined;
+  const plain = saturation === 1 && luminance === 1 && contrast === 1;
+  if (saved?.length !== 20 && plain && !one && !amount) return undefined;
   const [r, g, b] = [0.3086, 0.6094, 0.082].map((n) => n * (1 - saturation)) as [number, number, number];
-  const base = saved?.length === 20 ? [0, 5, 10, 15].map((i) => saved.slice(i, i + 4)) : scaled(1);
+  // The editor knows its sepia by these numbers when it is saved without a name.
+  const sepia = saturation === 0 && luminance === 1 && contrast === 1 && tint === BROWN && amount === 0.72;
+  const base = saved?.length === 20 ? [0, 5, 10, 15].map((i) => saved.slice(i, i + 4)) : sepia ? SEPIA : scaled(1);
   const matrix = [
     [[r + saturation, g, b, 0], [r, g + saturation, b, 0], [r, g, b + saturation, 0], [0, 0, 0, 1]],
+    ...(amount ? [tinted(tint, amount)] : []),
     scaled(luminance),
     scaled(contrast, (1 - contrast) / 2),
+    ...(one ? [recolored(one)] : []),
   ].reduce(times, base);
   return matrix.map((row) => [...row, 0].join(' ')).join(' ');
 }
@@ -103,7 +129,6 @@ export async function drawPage(project: Project, page: Page, { fonts, picture, p
       `<image href="${data}" width="${iw}" height="${ih}" preserveAspectRatio="none" opacity="${item.background_alpha ?? 1}" ` +
       `transform="translate(${ix} ${iy}) rotate(${item.image_rotation ?? 0})${flip}"/>`;
     const effect = item.effects?.[0];
-    if (effect && (effect.color || effect.tint_percentage)) missing.add('the tint of a picture');
     const matrix = effect && colorMatrix(effect);
     if (!matrix) return drawn;
     const id = `e${ids++}`;

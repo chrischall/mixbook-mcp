@@ -107,7 +107,7 @@ it('casts a shadow only when one is set', async () => {
   expect((await draw([photo({}, { drop_shadow_alpha: 1, drop_shadow_distance: 0.1 })])).svg).toContain('stdDeviation="0 0"');
 });
 
-it('changes the colors of a photo, and says that it leaves a tint out', async () => {
+it('changes the colors of a picture as the editor does', async () => {
   const effect = async (e: NonNullable<Item['effects']>[number]) => draw([photo({ effects: [e] })]);
   expect((await effect({})).svg).not.toContain('feColorMatrix');
   const gray = /values="([^"]+)"/.exec((await effect({ saturation: 0 })).svg)![1]!.split(' ').map(Number);
@@ -117,7 +117,21 @@ it('changes the colors of a photo, and says that it leaves a tint out', async ()
   expect(strong.slice(0, 5)).toEqual([2, 0, 0, -0.5, 0]);
   const saved = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
   expect((await effect({ color_matrix: ` ${saved.join(' ')} ` })).svg).toContain(`values="${saved.join(' ')}"`);
-  expect((await effect({ tint_percentage: 0.5 })).missing).toEqual(['the tint of a picture']);
+  /** What becomes of one color, from 0 to 1. */
+  const of = async (e: NonNullable<Item['effects']>[number], rgb: number[]) => {
+    const m = /values="([^"]+)"/.exec((await effect(e)).svg)![1]!.split(' ').map(Number);
+    return [0, 1, 2].map((row) => Math.min(1, [...rgb, 1, 1].reduce((sum, v, i) => sum + v * m[row * 5 + i]!, 0)));
+  };
+  // White on a dark sticker, whatever the sticker's own colors are.
+  expect(await of({ color: 'rgba(255, 255, 255, 0.3)' }, [0.8, 0.7, 0.2])).toEqual([1, 1, 1]);
+  const [red, green] = await of({ color: 'rgba(255, 0, 0, 1)' }, [0.5, 0.5, 0.5]);
+  expect([red! > 0.4, green]).toEqual([true, 0]);
+  expect(await of({ color: 'odd' }, [1, 1, 1])).toEqual([0, 0, 0]);
+  // The first two rows that the editor's own code gives for these, the second of which is its unnamed sepia.
+  const rows = async (e: NonNullable<Item['effects']>[number]) => /values="([^"]+)"/.exec((await effect(e)).svg)![1]!.split(' ').slice(0, 10).map((n) => Math.round(Number(n) * 10_000) / 10_000);
+  expect(await rows({ tint_percentage: 0.4, tint_color: 0x3366aa })).toEqual([0.7235, 0.1234, 0.1235, 0, 0, 0.2437, 0.8438, 0.2438, 0, 0]);
+  expect(await rows({ saturation: 0, tint_percentage: 0.72 })).toEqual([0.4827, 0.5779, 0.4111, 0, 0, 0.4486, 0.537, 0.382, 0, 0]);
+  expect((await effect({ color: 'rgba(1, 2, 3, 1)', tint_percentage: 0.5 })).missing).toEqual([]);
 });
 
 it('draws the month of a calendar, and the months before and after it', async () => {

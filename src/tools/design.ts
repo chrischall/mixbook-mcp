@@ -110,14 +110,14 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
       const wanted = photos ?? Math.max(there, 1);
       if (wanted < there) throw refuse(`there are ${there} photos on ${pages.length > 1 ? 'these pages' : 'this page'}, and a layout keeps them all`, `Ask for ${there} or more.`);
       const found = layouts.filter((l) => slotCount(l) === wanted && (with_text === undefined || textCount(l) > 0 === with_text));
-      // Words without a box stay where they are, perhaps on top of a photo.
+      const looks = await Promise.all(found.map(async (layout) => ({ layout, ...(await look(project, pages, layout)) })));
+      // First the ones that keep the words off the photos, and of those the ones with a box for each text.
       const roomy = (l: Layout) => Number(textCount(l) >= textsOn(pages).length);
-      found.sort((a, b) => roomy(b) - roomy(a));
-      const shown = found.slice(offset, offset + limit);
+      looks.sort((a, b) => a.onPhotos.length - b.onPhotos.length || roomy(b.layout) - roomy(a.layout));
+      const shown = looks.slice(offset, offset + limit);
       const ratio = project.intended_product.effective_aspect_ratio;
       const drawn = await Promise.all(
-        shown.map(async (layout) => {
-          const { lists, backgrounds } = await look(project, pages, layout);
+        shown.map(async ({ lists, backgrounds }) => {
           const sides = await Promise.all(
             pages.map(async (p) => {
               const { svg } = await drawPage(project, { ...p, content_items: lists.get(p)!, background: backgrounds.get(p) ?? p.background }, { fonts: client.fonts, picture, pixels: SMALL });
@@ -132,7 +132,7 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
       const result = minifiedResult({
         project_id,
         page: pages.map((p) => pageName(p.position)).join(' and '),
-        layouts: shown.map((l, i) => ({ picture: i + 1, layout_id: l.client_id, photo_slots: slotCount(l), texts: textCount(l) })),
+        layouts: shown.map(({ layout: l, onPhotos }, i) => ({ picture: i + 1, layout_id: l.client_id, photo_slots: slotCount(l), texts: textCount(l), ...(onPhotos.length ? { words_on_photos: onPhotos } : {}) })),
         matches: found.length,
         ...(found.length ? {} : { other_numbers_of_photos: [...new Set(layouts.map(slotCount))].filter((n) => n >= there).sort((a, b) => a - b) }),
       });
@@ -144,7 +144,7 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
     'mixbook_set_layout',
     {
       description:
-        'Give a page another layout. Its photos go in the new slots and its words in the new text boxes; words that do not fit, and stickers, stay where they were. Colored boxes of the old layout go. ' +
+        'Give a page another layout. Its photos go in the new slots and its words in the new text boxes; words that find no box move to free space near them, or stay where they were, and stickers stay. Colored boxes of the old layout go. ' +
         'The page gets the background of the layout if it has one. The old arrangement is not kept. Returns the page with its new item ids.',
       inputSchema: z.object({ project_id: projectId, page: aPage, layout_id: z.string().regex(/^[\w-]+$/).describe('From mixbook_search_layouts, for the same page.'), both_pages: bothPages }),
       annotations: EDIT,
@@ -155,10 +155,10 @@ export function registerDesignTools(server: McpServer, client: MixbookClient): v
       const { pages, layouts } = await layoutsOn(project, page, both_pages);
       const layout = layouts.find((l) => l.client_id === layout_id);
       if (!layout) throw refuse(`no layout ${layout_id} fits ${pages.map((p) => pageName(p.position)).join(' and ')}`, 'mixbook_search_layouts has the ids, for the same page and both_pages.');
-      const { samples, ...edit } = await look(project, pages, layout);
+      const { samples, onPhotos, ...edit } = await look(project, pages, layout);
       await saveEdit(client, project, edit);
       const contents = outlineBook(await client.project(project_id), pages.map((p) => p.position));
-      return minifiedResult({ project_id, contents, ...(samples.length ? { words_of_the_sample: samples, note: 'These words came with the layout and would print. Change or clear them with mixbook_set_text.' } : {}) });
+      return minifiedResult({ project_id, contents, ...(samples.length ? { words_of_the_sample: samples, note: 'These words came with the layout and would print. Change or clear them with mixbook_set_text.' } : {}), ...(onPhotos.length ? { words_on_photos: onPhotos } : {}) });
     },
   );
 
