@@ -4,7 +4,7 @@ import type { FontLibrary } from '../src/fonts.js';
 import { toPng } from '../src/png.js';
 import { bestCopy, drawPage } from '../src/render.js';
 import { fitText } from '../src/text.js';
-import { STYLE, makeProject, page, photoItem, textItem } from './_mixbook.js';
+import { STYLE, makeProject, monthItem, page, photoItem, textItem } from './_mixbook.js';
 
 const metrics = { ascent: 0.8, descent: 0.2, width: (t: string) => t.length / 2 };
 let fonts: { metrics: ReturnType<typeof vi.fn>; outline: ReturnType<typeof vi.fn> };
@@ -121,8 +121,7 @@ it('changes the colors of a photo, and says that it leaves a tint out', async ()
 });
 
 it('draws the month of a calendar, and the months before and after it', async () => {
-  const font = { color: 0, size: 10, bold: false, italicize: false, underline: false, alignment: 'l', font: 'Century Gothic' };
-  const month = { id: 1, client_id: 'm', type: 'page_month_item', rel_x: 0, rel_y: 0, rel_width: 0.7, rel_height: 0.64, month: 1, year: 2027, number_font_style: font, weekday_font_style: { ...font, bold: true } } as Item;
+  const month = monthItem(1, { month: 1 });
   const { svg, missing } = await draw([month]);
   expect(missing).toEqual([]);
   expect(svg).toContain('[Sunday]');
@@ -133,6 +132,22 @@ it('draws the month of a calendar, and the months before and after it', async ()
   // January 2027 begins on a Friday: the sixth column, and "1" ends a little before its right edge.
   const em = (10 / 576) * 10_000;
   expect(svg).toContain(`<path transform="translate(${6000 - 75 - em / 2} ${75 + 400 + (3 * em) / 4}) scale(${em})" fill="rgba(0,0,0,1)" d="[1]"/>`);
+});
+
+it('draws the photos and events of a month inside its grid, under the numbers', async () => {
+  const day = { rel_width: 0.1, rel_height: 0.1, rel_y: 0.05 };
+  const event = (id: number, date: string, rel_x: number) =>
+    ({ ...textItem(id, 'x'), ...day, rel_x, type: 'page_event_text_item', date, style: { fill_color: 0xffffff, fill_alpha: 0.5 }, text_document: fitText(date.slice(8) === '17' ? 'Party' : 'Trip', STYLE, metrics, { width: 1, height: 1 }).document }) as Item;
+  const { svg, missing } = await draw([
+    monthItem(1, { rel_x: 0.1 }), photo({ ...day, type: 'page_month_photo_item', rel_x: 0.1, start_date: '2027-03-17' }), event(3, '2027-03-17', 0.1), event(4, '2027-03-18', 0.2), textItem(5, 'x'),
+  ]);
+  expect(missing).toEqual([]);
+  const at = (what: string) => svg.indexOf(what);
+  expect([at('opacity="0.6"'), at('<image'), at('[Party]'), at('[Trip]'), at('[17]')]).toEqual([at('opacity="0.6"'), at('<image'), at('[Party]'), at('[Trip]'), at('[17]')].sort((a, b) => a - b));
+  // The fourth column of the grid, counted from the grid's own corner.
+  expect(svg).toContain('translate(3000 3200)');
+  // The white behind an event is there only to set it off from a photo.
+  expect(svg.match(/fill="rgba\(255,255,255,0\.5\)"/g)).toHaveLength(1);
 });
 
 it('makes a PNG as large as asked', async () => {

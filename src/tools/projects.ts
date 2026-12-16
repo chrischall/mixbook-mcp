@@ -1,13 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { confirmTokenParam, confirmWrite, minifiedResult } from '@chrischall/mcp-utils';
 import { z } from 'zod';
-import { autofillBody, editItemsBody, extraPages, fillEmptySlots, findItem, findPage, insidePages, outlineBook, pageName, photoSlots, placePhoto, unplacedPhotos, type Item, type Page, type Photo, type Project } from '../book.js';
+import { autofillBody, extraPages, fillEmptySlots, findItem, findPage, insidePages, pageName, photoSlots, placePhoto, unplacedPhotos, type Item, type Page, type Photo, type Project } from '../book.js';
 import { designsOf, findProduct } from '../catalog.js';
 import type { MixbookClient } from '../client.js';
+import { outlineBook } from '../outline.js';
 import { toPng } from '../png.js';
 import { drawPage } from '../render.js';
 import { fitText, readStyle, readText, tidyText } from '../text.js';
-import { ADD, CONFIRMED, DESTROY, EDIT, READ, dataUrl, familyMeta, idArg, imageContent, pictures, refuse, usd } from './_shared.js';
+import { ADD, CONFIRMED, DESTROY, EDIT, READ, dataUrl, familyMeta, idArg, imageContent, pictures, refuse, saveEdit, usd, withPhoto } from './_shared.js';
 
 interface ListedProject {
   id: number;
@@ -31,6 +32,9 @@ const describe = (p: ListedProject) => ({
   ...(p.isOrdered ? { ordered: true } : {}),
 });
 
+/** "March 2027", as Mixbook takes it. */
+const monthName = (month: string): string => new Date(month).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
 const projectId = idArg.describe('The project_id from mixbook_list_projects or mixbook_create_project.');
 const photoIds = z.array(idArg).max(500);
 
@@ -51,7 +55,7 @@ const MOST_PAGES = 4;
 
 /** Save changed and added pages, and read back what was saved. */
 async function save(client: MixbookClient, project: Project, changes: Map<Item, object>, added?: Page[]): Promise<Project> {
-  await client.saveProject(project.id, editItemsBody(project, changes, added));
+  await saveEdit(client, project, { changes, added });
   return client.project(String(project.id));
 }
 
@@ -158,18 +162,20 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
         template_id: idArg.describe('From mixbook_search_themes, for the same product_id.'),
         title: z.string().min(1).max(100).describe('The project name. The text on the cover is set with mixbook_set_text.'),
         photo_ids: photoIds.default([]).describe('From mixbook_upload_photos or mixbook_list_photos.'),
+        starting_month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe('Calendars only: the first month, such as 2027-03. Without it Mixbook chooses. It cannot be changed later, so ask the user.'),
         place_photos: z.boolean().default(true).describe('Lay the photos out: Mixbook does it for a book, and for anything else they go in the slots in order. False leaves every slot empty.'),
       }),
       annotations: ADD,
       _meta: familyMeta('change', { aliases: ['make a photo book', 'new photo book', 'make a calendar', 'make a holiday card', 'make a canvas print'] }),
     },
-    async ({ product_id, template_id, title, photo_ids, place_photos }) => {
+    async ({ product_id, template_id, title, photo_ids, starting_month, place_photos }) => {
       const [product, { categories, templates }] = await Promise.all([findProduct(client, product_id), designsOf(client)]);
       const template = templates.find((t) => t.id === template_id);
       if (!template) throw refuse(`there is no design with template_id ${template_id}`, 'mixbook_search_themes has the ids.');
       if (template.productGroupId !== product.group) {
         throw refuse(`"${template.theme}" (${template_id}) does not fit the ${product.name}`, 'Search again with mixbook_search_themes and this product_id.');
       }
+      if (starting_month && product.type !== 'calendar') throw refuse('only a calendar has a starting_month', 'Leave it out. Nothing was made.');
       const { project: made } = await client.mutate<{ project: ListedProject }>(
         'createProject',
         {
@@ -180,6 +186,7 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
           photoIds: photo_ids,
           quantity: 1,
           title,
+          ...(starting_month ? { startingMonthYear: monthName(starting_month) } : {}),
         },
         'create the project',
         'Check that every photo_id is in mixbook_list_photos.',
@@ -187,13 +194,14 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
       let project: Project;
       try {
         project = await client.project(String(made.id));
-        if (place_photos && photo_ids.length > 0) {
-          // Mixbook's own layout is for books; it answers an error for anything else.
-          project = product.type === 'book' ? await autofill(client, project) : await save(client, project, fillEmptySlots(project, project.photos).changes);
-        }
+        const photos = place_photos ? project.photos : [];
+        // Mixbook's own layout is for books; it answers an error for anything else.
+        if (product.type === 'book' && photos.length > 0) project = await autofill(client, project);
+        // A new calendar is not finished until it is saved once, with or without photos.
+        else if (product.type === 'calendar' || photos.length > 0) project = await save(client, project, fillEmptySlots(project, photos).changes);
       } catch (err) {
         // The project exists, so its id must not be lost with the error.
-        throw refuse(`the project was made (${made.id}), but its photos were not laid out: ${(err as Error).message}`, 'Do not create it again. Run mixbook_place_photos on that project.');
+        throw refuse(`the project was made (${made.id}), but not finished: ${(err as Error).message}`, 'Do not create it again. mixbook_place_photos places the photos, and the next change to a calendar finishes its days.');
       }
       return minifiedResult({ project_id: made.id, name: project.name, product: product.name, theme: template.theme, ...counts(project) });
     },
@@ -327,7 +335,7 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
       const style = readStyle(before);
       const typed = tidyText(text);
       const fitted = fitText(typed, style, await client.fonts.metrics(style, typed), { width: item.rel_width, height: item.rel_height });
-      await client.saveProject(project.id, editItemsBody(project, new Map([[item, { text_document: fitted.document }]])));
+      await saveEdit(client, project, { changes: new Map([[item, { text_document: fitted.document }]]) });
       return minifiedResult({
         project_id,
         page: pageName(page.position),
@@ -355,17 +363,11 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
       _meta: familyMeta('change', { aliases: ['swap photo', 'change cover photo'] }),
     },
     async ({ project_id, item_id, photo_id }) => {
-      let project = await client.project(project_id);
-      findItem(project, item_id, 'photo');
-      const photoIn = (p: Project) => p.photos.find(({ id }) => String(id) === photo_id);
-      if (!photoIn(project)) {
-        await client.call('addPhotos', { id: project_id, body: { photo_ids: [Number(photo_id)] } });
-        project = await client.project(project_id);
-      }
-      const photo = photoIn(project);
-      if (!photo) throw refuse(`photo ${photo_id} is not on this account`, 'mixbook_list_photos has the ids.');
+      const before = await client.project(project_id);
+      findItem(before, item_id, 'photo');
+      const { project, photo } = await withPhoto(client, before, photo_id);
       const { page, item } = findItem(project, item_id, 'photo');
-      await client.saveProject(project.id, editItemsBody(project, placePhoto(project, item, photo)));
+      await saveEdit(client, project, { changes: placePhoto(project, item, photo) });
       return minifiedResult({ project_id, page: pageName(page.position), item_id, photo_id: photo.id, previous_photo_id: item.photo?.id ?? null });
     },
   );

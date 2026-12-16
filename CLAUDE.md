@@ -24,8 +24,11 @@ An MCP server for Mixbook. It makes photo books, calendars, cards, labels and wa
 - **Use REST autofill, not GraphQL `autofillProject`,** which cut a 20-page book to 3 pages. The cart takes a book that is too short to print, or cards in a quantity that is not sold, so `mixbook_add_to_cart` checks both.
 - **`src/render.ts` copies the rules of Mixbook's editor.** Mixbook cannot draw a page for anyone else. Anything not drawn must be named in `missing`, never skipped in silence. After a change, compare a page with Mixbook's picture of it (see the docs).
 - **A picture across two pages is two linked items** (`related_item_id`). `placePhoto` changes both; `photoSlots` counts them once.
+- **A new calendar is unfinished:** some months have no grid of days, and the year is wrong after New Year, until Mixbook's editor opens it. `saveEdit` finishes it with any save, so always save through `saveEdit`.
+- **Holidays dated 2011 have no known date.** Never move one to the calendar's year.
+- **Mixbook checks nothing about envelopes**: not the recipient, not the size, and not a recipient's address. The tools check or say so.
 - **Autofill is for books only.** It answers a server error for everything else.
-- **There is no project delete, on purpose.** Mixbook's cannot be undone, so the tools archive.
+- **There is no project delete, on purpose.** Mixbook's cannot be undone, so the tools archive. Events and addresses cannot be deleted here either.
 - **A coupon that is refused answers 200** and leaves the old one. Compare the cart afterwards.
 - `scripts/bundle.mjs` swaps in fontkit's browser version of one file (the bundle does not start without it) and puts the SVG renderer inside the bundle (it is the larger half of it).
 

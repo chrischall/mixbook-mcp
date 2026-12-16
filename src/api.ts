@@ -23,6 +23,14 @@ export const REST = {
   // dropped a 20-page book to 3 pages, below what the product can be printed with.
   autofill: { method: 'POST', path: '/projects/:id/autofill', timeoutMs: 120_000 },
   saveProject: { method: 'PUT', path: '/projects/:id', write: true, timeoutMs: 60_000 },
+  // Only here are envelopes listed; GraphQL's product list leaves them out.
+  storeProducts: { method: 'GET', path: '/v2/products' },
+  events: { method: 'GET', path: '/events' },
+  createEvent: { method: 'POST', path: '/events', write: true },
+  holidays: { method: 'GET', path: '/events/holidays/:year/:month' },
+  addresses: { method: 'GET', path: '/v2/my/addresses/list' },
+  recipients: { method: 'GET', path: '/v2/my/addresses/recipients' },
+  createAddress: { method: 'POST', path: '/v2/my/addresses/create', write: true },
   cart: { method: 'GET', path: '/v2/my/cart/show' },
   syncCartItem: { method: 'POST', path: '/v2/my/cart/sync_item', write: true },
   cartShippingMethod: { method: 'GET', path: '/v2/my/cart/set_shipping_method', write: true },
@@ -42,7 +50,7 @@ export const GRAPHQL = {
   project: `query ProjectQuery($id: ID!) { project(id: $id) { ${PROJECT} } }`,
   photos: `query MyPhotosQuery($offset: Int!, $limit: Int!) { myPhotos(input: { offset: $offset, limit: $limit }) { id name createdAt takenAt urls { small } } }`,
   orders: `query OrdersQuery { me { orders { id createdAt deliveredAt deliveryExpectedAt totalPriceCents currency { abbreviation } isCancelled shoppingCart { items { project { baseType } fullPriceCents } } } } }`,
-  createProject: `mutation CreateProject($productId: Int!, $templateId: Int!, $origin: String!, $photoIds: [String!], $tagGroupId: Int!, $quantity: Int, $title: String) { createProject(input: { productId: $productId templateId: $templateId origin: $origin photoIds: $photoIds tagGroupId: $tagGroupId quantity: $quantity title: $title }) { project { ${PROJECT} } errors } }`,
+  createProject: `mutation CreateProject($productId: Int!, $templateId: Int!, $origin: String!, $photoIds: [String!], $tagGroupId: Int!, $quantity: Int, $title: String, $startingMonthYear: String) { createProject(input: { productId: $productId templateId: $templateId origin: $origin photoIds: $photoIds tagGroupId: $tagGroupId quantity: $quantity title: $title startingMonthYear: $startingMonthYear }) { project { ${PROJECT} } errors } }`,
   archiveProject: `mutation ArchiveProject($projectId: Int!) { archiveProject(input: { id: $projectId }) { success errors } }`,
   restoreProject: `mutation RestoreProject($projectId: Int!) { restoreProject(input: { id: $projectId }) { success errors } }`,
 } as const;

@@ -1,6 +1,6 @@
 # mixbook-mcp
 
-An **unofficial** [Mixbook](https://www.mixbook.com) MCP server for Claude. It finds a design, uploads your photos, makes a photo book, calendar, card, label or wall print, shows you its pages, edits its texts and photos, and puts it in the cart with the real price, on **your own account**.
+An **unofficial** [Mixbook](https://www.mixbook.com) MCP server for Claude. It finds a design, uploads your photos, makes a photo book, calendar, card, label or wall print, shows you its pages, edits its texts and photos, puts birthdays and holidays on a calendar, prints addresses on card envelopes, and puts it in the cart with the real price, on **your own account**.
 
 > **Developed and maintained by AI (Claude Code).** Use at your own discretion.
 
@@ -8,9 +8,10 @@ An **unofficial** [Mixbook](https://www.mixbook.com) MCP server for Claude. It f
 
 - **It never checks out.** It stops at a filled cart. Payment, checkout and ordering requests are not in the server, and a test fails if one is added.
 - **It cannot delete a project.** It archives one, and can bring it back. Deleting photos is permanent and asks first.
-- **The page pictures are drawn here**, by the rules of Mixbook's own editor, because Mixbook only has a picture of the front cover. They matched Mixbook's pictures wherever there was one to compare. Photos and events inside a calendar's day cells, maps, tints and Mixbook's logo are left out, and the tool says so. Look through the project on mixbook.com before you order it.
+- **The page pictures are drawn here**, by the rules of Mixbook's own editor, because Mixbook only has a picture of the front cover. They matched Mixbook's pictures wherever there was one to compare. Maps, tints and Mixbook's logo are left out, and the tool says so. Look through the project on mixbook.com before you order it.
 - **Nothing made here has been printed yet.** The page layout matches what Mixbook's own editor saves, but no test order was placed.
-- **Putting a card in the cart makes Mixbook add a blank envelope project** to the account.
+- **Putting a card in the cart makes Mixbook add blank envelope projects** to the account.
+- **New events and addresses are saved on the account**, and can be deleted only on mixbook.com. Mixbook does not check the address of a recipient.
 
 ## Sign-in
 
@@ -56,11 +57,17 @@ Everything is optional.
 | `mixbook_place_photos` | Put the photos that are on no page yet into the empty slots, or on new pages of a book (confirm-gated when those cost extra). |
 | `mixbook_set_text` | Change one text in a project, such as the title on the cover. |
 | `mixbook_set_photo` | Put a photo in one slot, centered and cropped to fill it. |
+| `mixbook_list_events` | List the holidays and saved events, with the date each has in a calendar. |
+| `mixbook_add_events` | Print holidays, birthdays and other events on the days of a calendar. |
+| `mixbook_remove_events` | Take events off the days of a calendar. |
+| `mixbook_set_day_photo` | Put a photo on one day of a calendar, or take it off. |
+| `mixbook_list_addresses` | List the saved addresses that card envelopes can have. |
+| `mixbook_add_address` | Save an address for card envelopes. |
 | `mixbook_rename_project` | Rename a project. |
 | `mixbook_archive_project` | Put a project away in the archive. |
 | `mixbook_restore_project` | Bring a project back from the archive. |
 | `mixbook_get_cart` | Show the cart: items, coupon, shipping choices with arrival dates, tax and total. |
-| `mixbook_add_to_cart` | Put a project in the cart or change its quantity, and show the total (confirm-gated; never orders). |
+| `mixbook_add_to_cart` | Put a project in the cart or change its quantity, and show the total. Cards can have printed envelopes (confirm-gated; never orders). |
 | `mixbook_remove_from_cart` | Take an item out of the cart (confirm-gated). |
 | `mixbook_set_shipping_method` | Choose a shipping method for the cart. |
 | `mixbook_apply_coupon` | Use a coupon code on the cart. |

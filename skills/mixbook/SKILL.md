@@ -3,7 +3,7 @@ name: mixbook
 description: >-
   This skill should be used when the user wants to make, edit, price or look at a Mixbook photo book, calendar, card, label or wall print, or see their
   Mixbook photos, projects, cart or orders. Triggers on phrases like "make a photo book", "Mixbook", "put my photos in
-  a book", "how much would a photo book cost", "make a calendar of", "order holiday cards", "put this on a canvas", "change the title on my photo book", or "is my Mixbook order delivered".
+  a book", "how much would a photo book cost", "make a calendar of", "order holiday cards", "put our birthdays on the calendar", "print the addresses on the envelopes", "put this on a canvas", "change the title on my photo book", or "is my Mixbook order delivered".
   It fills the cart and never checks out.
 ---
 
@@ -62,9 +62,25 @@ Start with `mixbook_healthcheck`. If it fails, follow its `hint`.
 
 To add photos later, use `mixbook_place_photos`: it fills the empty slots and leaves everything else alone. With `add_pages` a book also gets new pages for the rest. Pages that cost extra ask for a confirmation that gives the price; show the user any preview first, because pages can be removed only on mixbook.com. `mixbook_autofill` is only for a book that has no photos on its pages yet, because it resets the texts. `mixbook_set_photo` changes one slot; a picture across two pages is one slot.
 
-Cards are sold in fixed quantities, such as 25, so ask how many. Putting one in the cart makes Mixbook add a blank envelope project to the account: leave it there while the card is in the cart.
+Tell the user before they order: **the page pictures here are drawn by this server, not by Mixbook.** They should page through the project on mixbook.com first, and the order is placed there.
 
-Tell the user before they order: **only the front cover can be shown here.** They should page through the book on mixbook.com first, and the order is placed there.
+## Calendars
+
+Ask which month it starts with and pass it as `starting_month` ("2027-03"); it cannot be changed later. Then:
+
+- `mixbook_list_events` shows the holidays and the user's saved events with their dates in this calendar. Let the user choose. For the ones in `no_date_in_this_calendar`, look up the right date and add it as a new event.
+- `mixbook_add_events` puts them on the days. Pass birthdays as `new_events`, with the date in the calendar's year and a short name. They are also saved on the account for other calendars.
+- `mixbook_set_day_photo` puts a photo on one day, for example on a birthday. The picture above each month is an ordinary photo slot (`mixbook_set_photo`).
+- Show the months you changed with `mixbook_show_pages` ("March 2027 days").
+
+## Cards
+
+Cards are sold in fixed quantities, such as 25, so ask how many. Each comes with a blank envelope. To print addresses on them, at extra cost:
+
+1. `mixbook_list_addresses` has the saved recipients and the user's own addresses. Save others with `mixbook_add_address`, only as the user gave them. Mixbook does not check a recipient's address, so read it back to the user.
+2. Pass `envelopes` to `mixbook_add_to_cart` with `recipient_ids` and `return_address_id`. One card goes to each recipient; the cards left over get a blank envelope. With only a `return_address_id`, every envelope gets that. The confirmation has the names and the price.
+
+Putting a card in the cart makes Mixbook add blank envelope projects to the account: leave them there while the card is in the cart.
 
 ## The cart
 
@@ -87,16 +103,16 @@ Here that means `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_autof
 
 - `mixbook_list_projects` can show the active, ordered or archived ones. `mixbook_archive_project` puts one away and `mixbook_restore_project` brings it back. Nothing here deletes a project.
 - `mixbook_rename_project` changes the name in the list, not the title printed on the cover.
-- `mixbook_delete_photos` is permanent.
+- `mixbook_delete_photos` is permanent. Events and addresses can be deleted only on mixbook.com.
 - `mixbook_list_orders` gives status and dates.
 
 <!-- fleet:context-groups -->
 ## In context groups
 
-Mixbook is a member of the **family** group (mcp-host context groups): 24 of 25 tools carry `_meta.mint`; `mixbook_healthcheck` carries none.
+Mixbook is a member of the **family** group (mcp-host context groups): 30 of 31 tools carry `_meta.mint`; `mixbook_healthcheck` carries none.
 
 - Nothing here answers **what's new** or **what's due** or **what's on**.
 - Every other hinted tool, by intent:
-  - **lookup:** `mixbook_list_products`, `mixbook_search_themes`, `mixbook_list_photos`, `mixbook_list_projects`, `mixbook_get_project`, `mixbook_show_pages`, `mixbook_get_cart`, `mixbook_list_orders`
-  - **change:** `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_upload_slots`, `mixbook_create_project`, `mixbook_add_photos`, `mixbook_autofill`, `mixbook_place_photos`, `mixbook_set_text`, `mixbook_set_photo`, `mixbook_rename_project`, `mixbook_archive_project`, `mixbook_restore_project`, `mixbook_add_to_cart`, `mixbook_remove_from_cart`, `mixbook_set_shipping_method`, `mixbook_apply_coupon`
+  - **lookup:** `mixbook_list_products`, `mixbook_search_themes`, `mixbook_list_photos`, `mixbook_list_projects`, `mixbook_get_project`, `mixbook_show_pages`, `mixbook_list_events`, `mixbook_list_addresses`, `mixbook_get_cart`, `mixbook_list_orders`
+  - **change:** `mixbook_upload_photos`, `mixbook_delete_photos`, `mixbook_upload_slots`, `mixbook_create_project`, `mixbook_add_photos`, `mixbook_autofill`, `mixbook_place_photos`, `mixbook_set_text`, `mixbook_set_photo`, `mixbook_rename_project`, `mixbook_archive_project`, `mixbook_restore_project`, `mixbook_add_events`, `mixbook_remove_events`, `mixbook_set_day_photo`, `mixbook_add_address`, `mixbook_add_to_cart`, `mixbook_remove_from_cart`, `mixbook_set_shipping_method`, `mixbook_apply_coupon`
 <!-- /fleet:context-groups -->
