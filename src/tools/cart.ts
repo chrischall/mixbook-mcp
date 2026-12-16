@@ -1,8 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { confirmTokenParam, confirmWrite, minifiedResult } from '@chrischall/mcp-utils';
 import { z } from 'zod';
-import { photoSlots } from '../book.js';
-import { bookName, books } from '../catalog.js';
+import { insidePages, photoSlots } from '../book.js';
+import { findProduct } from '../catalog.js';
 import type { MixbookClient } from '../client.js';
 import { CONFIRMED, DESTROY, EDIT, READ, familyMeta, idArg, refuse, usd } from './_shared.js';
 
@@ -65,7 +65,7 @@ const describeCart = (cart: Cart | undefined) =>
 
 async function fullCart(client: MixbookClient): Promise<Cart> {
   const cart = await readCart(client);
-  if (!cart) throw refuse('the cart is empty', 'Add a book with mixbook_add_to_cart first.');
+  if (!cart) throw refuse('the cart is empty', 'Add a project with mixbook_add_to_cart first.');
   return cart;
 }
 
@@ -84,23 +84,25 @@ export function registerCartTools(server: McpServer, client: MixbookClient): voi
   server.registerTool(
     'mixbook_add_to_cart',
     {
-      description: `Put a photo book in the Mixbook cart, or change the quantity of one that is in it, and show the total. This never orders or pays. ${CONFIRMED}`,
+      description: `Put a project in the Mixbook cart, or change the quantity of one that is in it, and show the total. This never orders or pays. ${CONFIRMED}`,
       inputSchema: z.object({
-        project_id: idArg.describe('The project_id of a book.'),
-        quantity: z.number().int().min(1).max(100).default(1),
+        project_id: idArg.describe('The project_id from mixbook_list_projects or mixbook_create_project.'),
+        quantity: z.number().int().min(1).max(1000).default(1).describe('How many copies. Cards are sold only in the quantities of their price list, such as 25.'),
         confirmToken: confirmTokenParam,
       }),
       annotations: EDIT,
-      _meta: familyMeta('change', { aliases: ['price my photo book'] }),
+      _meta: familyMeta('change', { aliases: ['price my photo book', 'price my cards'] }),
     },
     async ({ project_id, quantity, confirmToken }, ctx) => {
-      const [project, sold, cart] = await Promise.all([client.project(project_id), books(client), readCart(client)]);
-      const book = sold.find((b) => b.id === String(project.intended_product.id));
-      if (!book) throw refuse('this project is not a photo book that Mixbook sells now', 'Open it on mixbook.com to order it.');
-      // Mixbook's cart takes a book of any length, even one that cannot be printed.
-      const pages = project.pages.filter((p) => p.position > 0).length;
-      if (pages < book.minPageCount || pages > book.maxPageCount) {
-        throw refuse(`this book has ${pages} pages, and the ${bookName(book)} takes ${book.minPageCount} to ${book.maxPageCount}`, 'Change the number of pages on mixbook.com.');
+      const [project, cart] = await Promise.all([client.project(project_id), readCart(client)]);
+      const product = await findProduct(client, String(project.intended_product.id));
+      // Mixbook's cart takes any quantity, and a book of any length, even ones it does not print.
+      const pages = insidePages(project).length;
+      if (product.pages && (pages < product.pages.min || pages > product.pages.max)) {
+        throw refuse(`this book has ${pages} pages, and the ${product.name} takes ${product.pages.min} to ${product.pages.max}`, 'Change the number of pages on mixbook.com.');
+      }
+      if (product.tiers && !product.tiers.some((t) => t.quantity === quantity)) {
+        throw refuse(`Mixbook does not sell ${quantity} of the ${product.name}`, `It sells these quantities: ${product.tiers.map((t) => t.quantity).join(', ')}.`);
       }
       const held = cart?.items.find((i) => String(i.project.id) === project_id);
       const empty = photoSlots(project).filter((s) => !s.photo).length;
@@ -110,7 +112,7 @@ export function registerCartTools(server: McpServer, client: MixbookClient): voi
         summary: `${held ? `Change "${project.name}" in the cart from ${held.quantity} to ${quantity}` : `Put ${quantity} x "${project.name}" in the Mixbook cart`}`,
         account: undefined,
         target: `${project_id}@${project.modified_at}`,
-        payload: { project_id, quantity, book: bookName(book), pages, ...(empty ? { empty_photo_slots: empty } : {}) },
+        payload: { project_id, quantity, product: product.name, pages, ...(empty ? { empty_photo_slots: empty } : {}) },
         confirmToken,
       });
       if (gate) return gate;

@@ -26,14 +26,14 @@ export const photoItem = (id: number, photo: number | null, over: Partial<Item> 
   id, client_id: `p${id}`, type: 'page_photo_item', rel_x: 0, rel_y: 0, rel_width: 0.6, rel_height: 0.4, photo: photo === null ? null : { id: photo }, ...over,
 });
 
-const page = (position: number, items: Item[]): Page => ({
-  id: 500 + position, position, background: { id: 900 + position, client_id: `b${position}`, background: { id: 70 } }, content_items: items,
+export const page = (position: number, items: Item[]): Page => ({
+  id: 500 + position, position, background: { id: 900 + position, client_id: `b${position}`, rel_x: 0, rel_y: 0, rel_width: 1, rel_height: 1, background: { id: 70, urls: [{ width: 9, height: 9, url: 'https://media.mixbook.com/bg.png' }] } }, content_items: items,
 });
 
 export function makeProject(over: Partial<Project> = {}): Project {
   return {
     id: 11, name: 'Summer', modified_at: '2026-12-15T10:00:00-08:00', creator: { id: 1 },
-    template: { id: 300, name: 'Sunny' }, intended_product: { id: 67, descriptive_name: 'Matte Hardcover' },
+    template: { id: 300, name: 'Sunny' }, intended_product: { id: 67, descriptive_name: 'Matte Hardcover', width: 8.5, height: 8.5, effective_aspect_ratio: 1 },
     photos: [{ id: 21, width: 2400, height: 1600 }], stickers: [{ id: 80 }], backgrounds: [{ id: 70 }], hidden_sticker_ids: [], hidden_background_ids: [],
     pages: [
       page(-3, [textItem(101, '')]),
@@ -51,6 +51,14 @@ const book = (id: string, width: number, height: number, group: string, over: ob
   id, isAvailable: true, isOutOfStock: false, bookType: 'HARDCOVER', basePriceCents: 4299, basePricePageCount: 20, extraPagePriceCents: 179,
   minPageCount: 9, maxPageCount: 400, productGroupId: group, cover: { name: 'Matte Hardcover' }, size: { width, height }, paperType: { marketingName: 'Semi-Gloss' }, ...over,
 });
+const item = (id: string, cents: number, width: number, height: number, descriptiveName: string) => ({
+  id, isAvailable: true, isOutOfStock: false, basePriceCents: cents, productGroupId: id, size: { width, height }, descriptiveName,
+});
+const card = (id: string, over: object = {}) => ({
+  id, isAvailable: true, isOutOfStock: false, basePriceCents: 125, productGroupId: '100', size: { width: 7, height: 5 }, isMagnet: false, foldOrientation: null,
+  trimType: { name: 'Square' }, foilType: { name: 'No Foil' }, paperType: { marketingName: 'Signature Matte' },
+  pricing: { tiers: [{ quantity: 10, unitPriceCents: 244 }, { quantity: 5, unitPriceCents: 251 }] }, ...over,
+});
 const template = (id: string, rank: number, group: string, tags: string[]) => ({
   id, pageCount: 20, photoCount: 8, frontCoverUrl: `https://media.mixbook.com/${id}.jpg`, bestSellersRank: rank, tagGroupIds: tags, productGroupId: group,
 });
@@ -67,6 +75,8 @@ export class FakeMixbook {
   coupon: string | null = 'WELCOME';
   shipping = 1;
   orders: object[] = [];
+  /** What a new project of some product looks like, when it is not the usual book. */
+  made: Record<number, Partial<Project>> = {};
   /** Answers instead of the fake when it returns something. */
   override: Override | undefined;
   /** Change one kind of answer until the test ends. */
@@ -110,15 +120,21 @@ export class FakeMixbook {
     };
     switch (op) {
       case 'ProductsQuery':
-        return ok({ products: { books: [book('67', 8.5, 8.5, '2'), book('69', 11, 8.5, '4', { basePriceCents: 3499 }), book('71', 8.5, 11, '3'), book('99', 5, 5, '2', { isAvailable: false })] } });
+        return ok({ products: { books: [book('67', 8.5, 8.5, '2'), book('69', 11, 8.5, '4', { basePriceCents: 3499 }), book('71', 8.5, 11, '3'), book('99', 5, 5, '2', { isAvailable: false })],
+          calendars: [item('700', 3499, 11, 8.5, 'Wall')],
+          cards: [card('300'), card('301', { foldOrientation: 'v', isMagnet: true, foilType: { name: 'Gold' }, trimType: null, paperType: null, pricing: { tiers: [] } })],
+          canvasPrints: [item('3001', 4999, 10, 8, 'Personal')],
+          metalPrints: [], acrylicPrints: [], posterPrints: [item('3063', 799, 14, 11, 'Glossy Poster Print')], labels: [],
+        } });
       case 'Themes':
         return ok({
           themes: [
             { name: 'Sunny', templates: [template('300', 5, '2', ['1800', '1007']), template('301', 9, '4', ['1800'])] },
             { name: 'Blank', templates: [template('302', 1, '2', ['1800'])] },
             { name: 'A card', templates: [template('900', 2, '100', ['77'])] },
+            { name: 'Plain', templates: [{ ...template('950', 3, '3001', ['1250']), pageCount: 0, photoCount: 0 }, template('951', 4, '700', ['500'])] },
           ],
-          tagGroups: { books: [{ id: '1800', name: 'All Photo Books' }, { id: '1007', name: 'Travel Photo Books ' }] },
+          tagGroups: { books: [{ id: '1800', name: 'All Photo Books' }, { id: '1007', name: 'Travel Photo Books ' }], calendars: [{ id: '500', name: 'Custom Calendars' }], cards: [{ id: '77', name: 'Holiday Cards' }] },
         });
       case 'ProjectsListQuery':
         return ok({ myProjects: [...this.projects.values()].map(this.listed).filter((p) => v.filter !== 'ARCHIVED' || p.isArchived) });
@@ -130,7 +146,7 @@ export class FakeMixbook {
         return ok({ me: { orders: this.orders } });
       case 'CreateProject': {
         const id = 12;
-        this.projects.set(id, makeProject({ id, name: v.title, photos: v.photoIds.map((p: string) => ({ id: Number(p), width: 2400, height: 1600 })) }));
+        this.projects.set(id, makeProject({ ...this.made[v.productId], id, name: v.title, photos: v.photoIds.map((p: string) => ({ id: Number(p), width: 2400, height: 1600 })) }));
         return ok({ createProject: { project: this.listed(this.projects.get(id)!), errors: [] } });
       }
       case 'ArchiveProject':
@@ -205,6 +221,7 @@ export async function startTools(): Promise<{ h: TestHarness; client: MixbookCli
   process.env.MIXBOOK_SESSION = PAIR;
   const fake = new FakeMixbook().install();
   const client = new MixbookClient();
+  vi.spyOn(client.fonts, 'outline').mockImplementation(async (_style, word) => ({ path: `M0 0L${word.length / 2} 0L0 -0.5Z`, whole: true }));
   // Every letter is half as wide as it is high.
   vi.spyOn(client.fonts, 'metrics').mockResolvedValue({ ascent: 0.8, descent: 0.2, width: (t) => t.length * 0.5 });
   const registrars = [registerHealthcheckTools, registerCatalogTools, registerPhotoTools, registerProjectTools, registerCartTools, registerOrderTools];

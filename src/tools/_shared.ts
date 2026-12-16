@@ -20,13 +20,13 @@ export const DESTROY = { readOnlyHint: false, destructiveHint: true, idempotentH
 export const familyMeta = mintMeta('family');
 export const CONFIRMED = `${CONFIRM_FLOW_SENTENCE} ${CONFIRM_INJECTION_RULE}`;
 
+const mimeOf = (bytes: Uint8Array): string => (bytes[0] === 0x89 ? 'image/png' : 'image/jpeg');
+const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
+export const imageContent = (bytes: Uint8Array) => ({ type: 'image' as const, data: base64(bytes), mimeType: mimeOf(bytes) });
+export const dataUrl = (bytes: Uint8Array): string => `data:${mimeOf(bytes)};base64,${base64(bytes)}`;
+
 /** Show a picture beside a result. A picture that will not load is left out: it never fails the tool. */
 export async function pictures(client: MixbookClient, urls: Array<string | null | undefined>) {
-  const loaded = await Promise.all(
-    urls.map(async (url) => {
-      const bytes = url ? await client.image(url).catch(() => undefined) : undefined;
-      return bytes && { type: 'image' as const, data: Buffer.from(bytes).toString('base64'), mimeType: bytes[0] === 0x89 ? 'image/png' : 'image/jpeg' };
-    }),
-  );
-  return loaded.filter((p) => p !== undefined);
+  const loaded = await Promise.all(urls.map(async (url) => (url ? client.image(url).catch(() => undefined) : undefined)));
+  return loaded.filter((p) => p !== undefined).map(imageContent);
 }

@@ -1,11 +1,13 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { confirmTokenParam, confirmWrite, minifiedResult } from '@chrischall/mcp-utils';
 import { z } from 'zod';
-import { autofillBody, editItemBody, fillSlot, findItem, outlineBook, pageName, photoSlots, type Project } from '../book.js';
-import { bookName, bookThemes, books } from '../catalog.js';
+import { autofillBody, editItemsBody, extraPages, fillEmptySlots, findItem, findPage, insidePages, outlineBook, pageName, photoSlots, placePhoto, unplacedPhotos, type Item, type Page, type Project } from '../book.js';
+import { designsOf, findProduct, type Product } from '../catalog.js';
 import type { MixbookClient } from '../client.js';
+import { toPng } from '../png.js';
+import { drawPage } from '../render.js';
 import { fitText, readStyle, readText, tidyText } from '../text.js';
-import { ADD, CONFIRMED, DESTROY, EDIT, READ, familyMeta, idArg, pictures, refuse } from './_shared.js';
+import { ADD, CONFIRMED, DESTROY, EDIT, READ, dataUrl, familyMeta, idArg, imageContent, pictures, refuse, usd } from './_shared.js';
 
 interface ListedProject {
   id: number;
@@ -29,15 +31,29 @@ const describe = (p: ListedProject) => ({
   ...(p.isOrdered ? { ordered: true } : {}),
 });
 
-const projectId = idArg.describe('The project_id from mixbook_list_projects or mixbook_create_book.');
+const projectId = idArg.describe('The project_id from mixbook_list_projects or mixbook_create_project.');
 const photoIds = z.array(idArg).max(500);
 
 const placed = (project: Project): number => photoSlots(project).filter((s) => s.photo).length;
-const counts = (project: Project) => ({
-  pages: project.pages.filter((p) => p.position > 0).length,
-  photo_slots: photoSlots(project).length,
-  photos_placed: placed(project),
-});
+function counts(project: Project) {
+  const waiting = unplacedPhotos(project).length;
+  return {
+    pages: insidePages(project).length,
+    photo_slots: photoSlots(project).length,
+    photos_placed: placed(project),
+    ...(waiting ? { photos_not_placed: waiting } : {}),
+  };
+}
+
+/** Longer side of a page picture, in pixels. */
+const PAGE_PIXELS = 800;
+const MOST_PAGES = 4;
+
+/** Save changed and added pages, and read back what was saved. */
+async function save(client: MixbookClient, project: Project, changes: Map<Item, object>, added?: Page[]): Promise<Project> {
+  await client.saveProject(project.id, editItemsBody(project, changes, added));
+  return client.project(String(project.id));
+}
 
 /** Lay the project's photos out on its pages, and read back what was saved. */
 async function autofill(client: MixbookClient, project: Project): Promise<Project> {
@@ -64,8 +80,8 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
     'mixbook_get_project',
     {
       description:
-        'Show one project: a picture of its front cover, and the texts and photo slots of every page with the item ids that ' +
-        'mixbook_set_text and mixbook_set_photo need. Mixbook only draws the front cover, and takes some seconds to redraw it after a change; the other pages can be seen on mixbook.com. Read-only.',
+        'Show one project: a picture of its front cover as Mixbook drew it, and the texts and photo slots of every page with the item ids that ' +
+        'mixbook_set_text and mixbook_set_photo need. Mixbook redraws the cover some seconds after a change. To see the pages, use mixbook_show_pages. Read-only.',
       inputSchema: z.object({ project_id: projectId }),
       annotations: READ,
       _meta: familyMeta('lookup', { aliases: ['show my photo book', 'book pages'] }),
@@ -90,60 +106,90 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
   );
 
   server.registerTool(
-    'mixbook_create_book',
+    'mixbook_show_pages',
     {
       description:
-        'Start a photo book on the Mixbook account from a product and a design, and place photos already on the account in it. ' +
-        'Nothing is ordered. Then use mixbook_get_project to see it and mixbook_set_text to change its texts.',
+        `Show pictures of up to ${MOST_PAGES} pages of a project as they are now. They are drawn here, the way Mixbook's editor draws them; ` +
+        'Mixbook itself only has a picture of the front cover. An empty photo slot is gray and does not print. not_drawn names anything left out. Read-only.',
       inputSchema: z.object({
-        product_id: idArg.describe('From mixbook_list_books.'),
+        project_id: projectId,
+        pages: z.array(z.union([z.string().min(1), z.number().int().positive()]).transform(String)).min(1).max(MOST_PAGES).describe('Page numbers, or names from mixbook_get_project such as "front cover", "back cover" or "January 2027 days".'),
+      }),
+      annotations: READ,
+      _meta: familyMeta('lookup', { aliases: ['preview my photo book', 'see book pages'] }),
+    },
+    async ({ project_id, pages }) => {
+      const project = await client.project(project_id);
+      const found = pages.map((name) => findPage(project, name));
+      const { effective_aspect_ratio: ratio } = project.intended_product;
+      const pixels = PAGE_PIXELS / Math.max(ratio, 1 / ratio);
+      const drawn = await Promise.all(
+        found.map(async (page) => {
+          const { svg, missing } = await drawPage(project, page, { fonts: client.fonts, picture: async (url) => dataUrl(await client.image(url)), pixels });
+          return { page: pageName(page.position), missing, png: await toPng(svg, PAGE_PIXELS) };
+        }),
+      );
+      const result = minifiedResult({ project_id, pages: drawn.map(({ page, missing }) => ({ page, ...(missing.length ? { not_drawn: missing } : {}) })) });
+      return { ...result, content: [...result.content, ...drawn.map(({ png }) => imageContent(png))] };
+    },
+  );
+
+  server.registerTool(
+    'mixbook_create_project',
+    {
+      description:
+        'Start a photo book, calendar, card, label or wall print on the Mixbook account from a product and a design, and place photos already on the account in it. ' +
+        'Nothing is ordered. Then use mixbook_show_pages to see it, and mixbook_get_project and mixbook_set_text to change its texts.',
+      inputSchema: z.object({
+        product_id: idArg.describe('From mixbook_list_products.'),
         template_id: idArg.describe('From mixbook_search_themes, for the same product_id.'),
         title: z.string().min(1).max(100).describe('The project name. The text on the cover is set with mixbook_set_text.'),
         photo_ids: photoIds.default([]).describe('From mixbook_upload_photos or mixbook_list_photos.'),
-        autofill: z.boolean().default(true).describe('Have Mixbook lay the photos out. False leaves every slot empty.'),
+        place_photos: z.boolean().default(true).describe('Lay the photos out: Mixbook does it for a book, and for anything else they go in the slots in order. False leaves every slot empty.'),
       }),
       annotations: ADD,
-      _meta: familyMeta('change', { aliases: ['make a photo book', 'new photo book'] }),
+      _meta: familyMeta('change', { aliases: ['make a photo book', 'new photo book', 'make a calendar', 'make a holiday card', 'make a canvas print'] }),
     },
-    async ({ product_id, template_id, title, photo_ids, autofill: lay }) => {
-      const [sold, { categories, templates }] = await Promise.all([books(client), bookThemes(client)]);
-      const book = sold.find((b) => b.id === product_id);
-      if (!book) throw refuse(`Mixbook sells no photo book with product_id ${product_id}`, 'mixbook_list_books has the ids.');
+    async ({ product_id, template_id, title, photo_ids, place_photos }) => {
+      const [product, { categories, templates }] = await Promise.all([findProduct(client, product_id), designsOf(client)]);
       const template = templates.find((t) => t.id === template_id);
-      if (!template) throw refuse(`there is no book design with template_id ${template_id}`, 'mixbook_search_themes has the ids.');
-      if (template.productGroupId !== book.productGroupId) {
-        throw refuse(`"${template.theme}" does not fit the ${bookName(book)}`, 'Search again with mixbook_search_themes and this product_id.');
+      if (!template) throw refuse(`there is no design with template_id ${template_id}`, 'mixbook_search_themes has the ids.');
+      if (template.productGroupId !== product.group) {
+        throw refuse(`"${template.theme}" (${template_id}) does not fit the ${product.name}`, 'Search again with mixbook_search_themes and this product_id.');
       }
       const { project: made } = await client.mutate<{ project: ListedProject }>(
         'createProject',
         {
           productId: Number(product_id),
           templateId: Number(template_id),
-          tagGroupId: Number(categories.find((c) => template.tagGroupIds.includes(c.id))!.id),
+          tagGroupId: Number(categories(product.type).find((c) => template.tagGroupIds.includes(c.id))?.id ?? template.tagGroupIds[0]),
           origin: 'app',
           photoIds: photo_ids,
           quantity: 1,
           title,
         },
-        'create the book',
+        'create the project',
         'Check that every photo_id is in mixbook_list_photos.',
       );
       let project: Project;
       try {
         project = await client.project(String(made.id));
-        if (lay && photo_ids.length > 0) project = await autofill(client, project);
+        if (place_photos && photo_ids.length > 0) {
+          // Mixbook's own layout is for books; it answers an error for anything else.
+          project = product.type === 'book' ? await autofill(client, project) : await save(client, project, fillEmptySlots(project, project.photos).changes);
+        }
       } catch (err) {
-        // The book exists, so its id must not be lost with the error.
-        throw refuse(`the book was made (project ${made.id}), but its photos were not laid out: ${(err as Error).message}`, 'Do not create it again. Run mixbook_autofill on that project.');
+        // The project exists, so its id must not be lost with the error.
+        throw refuse(`the project was made (${made.id}), but its photos were not laid out: ${(err as Error).message}`, 'Do not create it again. Run mixbook_place_photos on that project.');
       }
-      return minifiedResult({ project_id: made.id, name: project.name, book: bookName(book), theme: template.theme, ...counts(project) });
+      return minifiedResult({ project_id: made.id, name: project.name, product: product.name, theme: template.theme, ...counts(project) });
     },
   );
 
   server.registerTool(
     'mixbook_add_photos',
     {
-      description: 'Add photos that are on the account to a project, so that they can be placed in it. This does not place them.',
+      description: 'Add photos that are on the account to a project, so that mixbook_place_photos or mixbook_set_photo can place them. This does not place them.',
       inputSchema: z.object({ project_id: projectId, photo_ids: photoIds.min(1) }),
       annotations: EDIT,
       _meta: familyMeta('change', { aliases: ['add photos to book'] }),
@@ -160,18 +206,19 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
     'mixbook_autofill',
     {
       description:
-        'Have Mixbook lay out the photos of a project that has none on its pages yet. This also resets its texts to those of the design, and ' +
-        `gives every item a new id. To add a photo to a book that is laid out, use mixbook_set_photo. ${CONFIRMED}`,
+        'Have Mixbook lay out the photos of a book that has none on its pages yet. This also resets its texts to those of the design, and ' +
+        `gives every item a new id. For a book that has photos on its pages, or anything that is not a book, use mixbook_place_photos. ${CONFIRMED}`,
       inputSchema: z.object({ project_id: projectId, confirmToken: confirmTokenParam }),
       annotations: DESTROY,
       _meta: familyMeta('change', { aliases: ['lay out photos'] }),
     },
     async ({ project_id, confirmToken }, ctx) => {
       const project = await client.project(project_id);
+      if (!project.pages.some((p) => p.position > 0)) throw refuse('Mixbook lays out only photo books', 'Use mixbook_place_photos.');
       if (project.photos.length === 0) throw refuse('this project has no photos to lay out', 'Add some with mixbook_add_photos.');
       // Mixbook lays out only the photos that are not placed yet, and drops the ones that are.
       if (placed(project) > 0) {
-        throw refuse('this project already has photos on its pages, and laying it out again would remove them', 'Use mixbook_set_photo to fill a slot or change a photo.');
+        throw refuse('this project already has photos on its pages, and laying it out again would remove them', 'Use mixbook_place_photos to place the rest, or mixbook_set_photo to change one.');
       }
       const gate = await confirmWrite(ctx, {
         tool: 'mixbook_autofill',
@@ -184,6 +231,54 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
       });
       if (gate) return gate;
       return minifiedResult({ project_id, ...counts(await autofill(client, project)) });
+    },
+  );
+
+  server.registerTool(
+    'mixbook_place_photos',
+    {
+      description:
+        'Put the photos of a project that are on no page yet into its empty slots, in their order, and change nothing else. With add_pages, a book also gets ' +
+        'new pages at the end for the rest, in twos, in the style of its own pages; pages above the included number cost extra. Pages can be removed only on mixbook.com.',
+      inputSchema: z.object({
+        project_id: projectId,
+        photo_ids: photoIds.default([]).describe('Photos on the account to add to the project first.'),
+        add_pages: z.boolean().default(false),
+      }),
+      annotations: ADD,
+      _meta: familyMeta('change', { aliases: ['add photos to my book pages', 'fill empty slots'] }),
+    },
+    async ({ project_id, photo_ids, add_pages }) => {
+      let project = await client.project(project_id);
+      const inProject = (id: string) => project.photos.some((p) => String(p.id) === id);
+      if (!photo_ids.every(inProject)) {
+        await client.call('addPhotos', { id: project_id, body: { photo_ids: photo_ids.filter((id) => !inProject(id)).map(Number) } });
+        project = await client.project(project_id);
+      }
+      const unknown = photo_ids.filter((id) => !inProject(id));
+      if (unknown.length) throw refuse(`these photos are not on this account: ${unknown.join(', ')}`, 'mixbook_list_photos has the ids. Nothing was placed.');
+      const waiting = unplacedPhotos(project);
+      if (waiting.length === 0) throw refuse('every photo of this project is on a page already', 'Give photo_ids of other photos, or use mixbook_set_photo to change one.');
+      const { changes, left } = fillEmptySlots(project, waiting);
+      let added: Page[] = [];
+      let product: Product | undefined;
+      if (add_pages && left.length > 0) {
+        product = await findProduct(client, String(project.intended_product.id));
+        if (!product.pages) throw refuse('only a photo book can have pages added', `Its empty slots take ${waiting.length - left.length} of the ${waiting.length} photos. Nothing was placed.`);
+        ({ added } = extraPages(project, left, product.pages.max));
+      }
+      if (changes.size + added.length === 0) {
+        throw refuse('this project has no empty photo slot', 'A book can get more pages with add_pages; otherwise use mixbook_set_photo to change a photo.');
+      }
+      const before = placed(project);
+      const after = await save(client, project, changes, added);
+      const beyond = product?.pages ? Math.max(0, insidePages(after).length - product.pages.included) : 0;
+      return minifiedResult({
+        project_id,
+        placed_now: placed(after) - before,
+        ...(added.length ? { pages_added: added.length, pages_above_included: beyond, extra_pages_usd: usd(beyond * product!.pages!.extraCents) } : {}),
+        ...counts(after),
+      });
     },
   );
 
@@ -208,7 +303,7 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
       const style = readStyle(before);
       const typed = tidyText(text);
       const fitted = fitText(typed, style, await client.fonts.metrics(style, typed), { width: item.rel_width, height: item.rel_height });
-      await client.saveProject(project.id, editItemBody(project, page, item, { text_document: fitted.document }));
+      await client.saveProject(project.id, editItemsBody(project, new Map([[item, { text_document: fitted.document }]])));
       return minifiedResult({
         project_id,
         page: pageName(page.position),
@@ -246,7 +341,7 @@ export function registerProjectTools(server: McpServer, client: MixbookClient): 
       const photo = photoIn(project);
       if (!photo) throw refuse(`photo ${photo_id} is not on this account`, 'mixbook_list_photos has the ids.');
       const { page, item } = findItem(project, item_id, 'photo');
-      await client.saveProject(project.id, editItemBody(project, page, item, { photo: { id: photo.id }, ...fillSlot(item, photo) }));
+      await client.saveProject(project.id, editItemsBody(project, placePhoto(project, item, photo)));
       return minifiedResult({ project_id, page: pageName(page.position), item_id, photo_id: photo.id, previous_photo_id: item.photo?.id ?? null });
     },
   );

@@ -8,13 +8,43 @@ import { readStyle, readText, type TextDocument } from './text.js';
 
 type Json = Record<string, unknown>;
 
-export interface Photo {
+/** A photo, sticker or background picture, with copies of it in several sizes. */
+export interface Asset {
   id: number;
+  urls?: Array<{ width: number; height: number; url: string | null }>;
+  is_foil?: boolean;
+}
+
+export interface Photo extends Asset {
   width: number;
   height: number;
   name?: string;
 }
 
+/** 1 moves, 2 draws a line and 3 a curve. The numbers are parts of the item's width and height, in turn. */
+export interface PathCommand {
+  type: number;
+  data: number[];
+}
+
+/** Lengths are in page units, colors are 0xRRGGBB and alphas run from 0 to 1. */
+export interface ItemStyle {
+  border_thickness?: number;
+  border_color?: number;
+  fill_color?: number;
+  fill_alpha?: number;
+  transparency_alpha?: number;
+  drop_shadow_alpha?: number;
+  drop_shadow_angle?: number;
+  drop_shadow_blur_x?: number;
+  drop_shadow_blur_y?: number;
+  drop_shadow_color?: number;
+  drop_shadow_distance?: number;
+  drop_shadow_strength?: number;
+  shape?: { id: number; path_commands?: PathCommand[] } | null;
+}
+
+/** Something on a page. `rel_x` and `rel_y` are its center, counted from the center of the page. */
 export interface Item extends Json {
   id: number | null;
   client_id: string;
@@ -25,6 +55,23 @@ export interface Item extends Json {
   rel_y: number;
   text_document?: TextDocument | null;
   photo?: { id: number } | null;
+  sticker?: Asset | null;
+  background?: Asset | null;
+  /** The other half of a picture across two facing pages. */
+  related_item_id?: number | null;
+  related_item_client_id?: string | null;
+  rotation?: number | null;
+  style?: ItemStyle | null;
+  border_radius?: number | null;
+  /** How the picture lies in its box. A sticker has none of these. */
+  image_offset_x?: number | null;
+  image_offset_y?: number | null;
+  image_width?: number | null;
+  image_height?: number | null;
+  image_rotation?: number | null;
+  is_flipped?: boolean | null;
+  background_alpha?: number | null;
+  effects?: Array<{ color_matrix?: string | null; saturation?: number; luminance?: number; contrast?: number; color?: unknown; tint_percentage?: number }> | null;
 }
 
 export interface Page {
@@ -40,7 +87,7 @@ export interface Project {
   modified_at: string;
   creator: { id: number };
   template: { id: number; name?: string };
-  intended_product: { id: number; descriptive_name?: string; marketing_name?: string };
+  intended_product: { id: number; descriptive_name?: string; marketing_name?: string; width: number; height: number; effective_aspect_ratio: number };
   photos: Photo[];
   pages: Page[];
   stickers: Array<{ id: number }>;
@@ -49,20 +96,39 @@ export interface Project {
   hidden_background_ids: number[];
 }
 
-const COVERS: Record<string, string> = { '-1': 'front cover', '-2': 'back cover', '-3': 'spine' };
-/** A page's name: "front cover", "back cover", "spine", or its number. */
-export const pageName = (position: number): string => COVERS[position] ?? (position > 0 ? `page ${position}` : `inside cover ${position}`);
+const NAMES: Record<string, string> = {
+  '-1': 'front cover', '-2': 'back cover', '-3': 'spine', '-4': 'front inside jacket', '-5': 'back inside jacket', '-6': 'front inside', '-7': 'back inside',
+};
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** A calendar numbers its pages by month, year and side: -1272 is January 2027, the side with the days. */
+const calendarPage = (position: number) =>
+  position < -1000 ? { month: Math.floor(-position / 1000), year: 2000 + (Math.floor(-position / 10) % 100), days: -position % 10 === 2 } : undefined;
+
+/** What a page is called: "front cover", "page 3", "January 2027 picture". The tools take these names too. */
+export function pageName(position: number): string {
+  const at = calendarPage(position);
+  if (at) return `${MONTHS[at.month - 1]} ${at.year} ${at.days ? 'days' : 'picture'}`;
+  return position > 0 ? `page ${position}` : (NAMES[position] ?? `page ${position}`);
+}
 
 const isSlot = (item: Item): boolean => item.type === 'page_photo_item';
 const isText = (item: Item): boolean => item.type === 'page_text_item' && Boolean(item.text_document);
 const round = (n: number): number => Math.round(n * 1000) / 1000;
-// Pages in reading order: front cover, the pages, back cover, spine.
-const order = (p: Page): number => (p.position === -1 ? 0 : p.position > 0 ? p.position : 10_000 - p.position);
+
+/** Front cover, what is inside, back cover, then the spine and jacket. */
+function order({ position }: Page): number {
+  const at = calendarPage(position);
+  if (at) return at.year * 24 + at.month * 2 + Number(at.days);
+  if (position > 0) return position;
+  return position === -1 ? 0 : position <= -6 ? -position / 10 : 100_000 - position;
+}
+export const inOrder = (pages: Page[]): Page[] => [...pages].sort((a, b) => order(a) - order(b));
 
 /** The texts and photo slots of each page, without the geometry nobody asks for. */
 export function outlineBook(project: Project) {
-  return [...project.pages]
-    .sort((a, b) => order(a) - order(b))
+  const slots = new Set(photoSlots(project));
+  return inOrder(project.pages)
     .map((page) => ({
       page: pageName(page.position),
       texts: page.content_items.filter(isText).map((item) => {
@@ -70,16 +136,44 @@ export function outlineBook(project: Project) {
         const style = readStyle(doc);
         return { item_id: item.id, text: readText(doc), font: style.family, size: style.size };
       }),
-      photo_slots: page.content_items.filter(isSlot).map((item) => ({
+      photo_slots: page.content_items.filter((i) => slots.has(i)).map((item) => ({
         item_id: item.id,
         photo_id: item.photo?.id ?? null,
         shape: round(item.rel_width / item.rel_height),
+        ...(item.related_item_id ? { across_two_pages: true } : {}),
       })),
     }))
     .filter((p) => p.texts.length + p.photo_slots.length > 0);
 }
 
-export const photoSlots = (project: Project): Item[] => project.pages.flatMap((p) => p.content_items.filter(isSlot));
+/** The numbered pages of a book; a calendar, card or print has only named ones, and all of them count. */
+export const insidePages = (project: Project): Page[] => {
+  const numbered = project.pages.filter((p) => p.position > 0);
+  return numbered.length ? numbered : project.pages;
+};
+
+/** A picture across two facing pages is saved as two linked items, one on each page. Both must hold the same photo. */
+export const otherHalf = (project: Project, item: Item): Item | undefined =>
+  item.related_item_id ? project.pages.flatMap((p) => p.content_items).find((i) => i.id === item.related_item_id && isSlot(i)) : undefined;
+
+/** The photo slots in reading order. A picture across two pages is one slot. */
+export function photoSlots(project: Project): Item[] {
+  const slots = inOrder(project.pages).flatMap((p) => p.content_items.filter(isSlot));
+  return slots.filter((slot, i) => !slots.slice(0, i).some((s) => s.id === slot.related_item_id));
+}
+
+/** The photos of a project that are on none of its pages. */
+export function unplacedPhotos(project: Project): Photo[] {
+  const placed = new Set(photoSlots(project).map((s) => s.photo?.id));
+  return project.photos.filter((p) => !placed.has(p.id));
+}
+
+export function findPage(project: Project, wanted: string): Page {
+  const name = /^\d+$/.test(wanted) ? `page ${wanted}` : wanted.trim().toLowerCase();
+  const page = project.pages.find((p) => pageName(p.position).toLowerCase() === name);
+  if (page) return page;
+  throw new McpToolError(`mixbook-mcp: this project has no page called "${wanted}".`, { hint: `It has: ${inOrder(project.pages).map((p) => pageName(p.position)).join(', ')}.` });
+}
 
 export function findItem(project: Project, itemId: string, kind: 'text' | 'photo'): { page: Page; item: Item } {
   const wanted = kind === 'text' ? isText : isSlot;
@@ -135,21 +229,88 @@ function saveBody(project: Project, pages: Json[], used: Page[], trigger: string
   };
 }
 
-/** A save that changes one item and leaves the rest of the project alone. */
-export function editItemBody(project: Project, page: Page, item: Item, change: Json): Json {
+/** A save that changes some items, may add pages, and leaves the rest of the project alone. */
+export function editItemsBody(project: Project, changes: Map<Item, object>, added: Page[] = []): Json {
+  const creator = only(project.creator);
   const pages = project.pages.map((p): Json => {
-    if (p !== page) return keepPage(p);
+    if (!p.content_items.some((i) => changes.has(i))) return keepPage(p);
     return {
       ...keepPage(p),
       position: p.position,
-      creator: only(project.creator),
+      creator,
       background: p.background && { id: p.background.id, client_id: p.background.client_id },
-      content_items: p.content_items.map((i) =>
-        i === item ? { ...i, creator: only(project.creator), ...change } : { id: i.id, client_id: i.client_id, type: i.type },
-      ),
+      content_items: p.content_items.map((i) => (changes.has(i) ? { ...i, creator, ...changes.get(i) } : { id: i.id, client_id: i.client_id, type: i.type })),
     };
   });
-  return saveBody(project, pages, [], 'autosave');
+  return saveBody(project, [...pages, ...added.map((p) => newPage(p, creator))], added, 'autosave');
+}
+
+const photoChange = (slot: Item, photo: Photo): Json => ({ photo: only(photo), ...fillSlot(slot, photo) });
+
+/** What to save to put a photo in a slot. */
+export function placePhoto(project: Project, slot: Item, photo: Photo): Map<Item, Json> {
+  const other = otherHalf(project, slot);
+  return new Map([slot, ...(other ? [other] : [])].map((half) => [half, photoChange(half, photo)]));
+}
+
+/** Pair photos with the slots of one page so that wide photos go in wide slots. */
+function pair(slots: Item[], photos: Photo[]): Array<[Item, Photo]> {
+  const byShape = [...photos].sort((a, b) => a.width / a.height - b.width / b.height);
+  return slots
+    .slice(0, photos.length)
+    .sort((a, b) => a.rel_width / a.rel_height - b.rel_width / b.rel_height)
+    .map((slot, i) => [slot, byShape[i]!]);
+}
+
+/** Put photos, in their order, in the empty slots in reading order. `left` found no slot. */
+export function fillEmptySlots(project: Project, photos: Photo[]): { changes: Map<Item, Json>; left: Photo[] } {
+  const changes = new Map<Item, Json>();
+  const slots = new Set(photoSlots(project).filter((s) => !s.photo));
+  let next = 0;
+  for (const page of inOrder(project.pages)) {
+    const empty = page.content_items.filter((i) => slots.has(i));
+    for (const [slot, photo] of pair(empty, photos.slice(next, next + empty.length))) {
+      for (const [half, change] of placePhoto(project, slot, photo)) changes.set(half, change);
+    }
+    next += empty.length;
+  }
+  return { changes, left: photos.slice(next) };
+}
+
+/**
+ * New pages at the end of a book for photos that have no slot. Each copies the look of a page the book has, without
+ * its texts. They come in twos, because a sheet has two sides. `left` did not fit within `most` pages.
+ */
+export function extraPages(project: Project, photos: Photo[], most: number): { added: Page[]; left: Photo[] } {
+  const inside = inOrder(project.pages.filter((p) => p.position > 0));
+  // A copy of one page cannot hold half of a picture across two.
+  const models = inside.filter((p) => p.content_items.some(isSlot) && !p.content_items.some((i) => i.related_item_id));
+  const added: Page[] = [];
+  let left = photos;
+  let last = inside.at(-1)?.position ?? 0;
+  const turn = [0, 0];
+  while (models.length > 0 && left.length > 0 && last + 2 <= most) {
+    for (const position of [last + 1, last + 2]) {
+      // A left page is modeled on a left page where there is one.
+      const side = models.filter((m) => m.position % 2 === position % 2);
+      const choices = side.length ? side : models;
+      const size = (m: Page) => m.content_items.filter(isSlot).length;
+      const start = turn[position % 2]!++;
+      const around = choices.map((_, i) => choices[(start + i) % choices.length]!);
+      const model = around.find((m) => size(m) <= left.length) ?? around.reduce((a, b) => (size(b) < size(a) ? b : a));
+      const slots = model.content_items.filter(isSlot);
+      const filled = new Map(pair(slots, left.slice(0, slots.length)));
+      left = left.slice(filled.size);
+      added.push({
+        id: null,
+        position,
+        background: model.background,
+        content_items: slots.filter((s) => filled.has(s)).map((s) => ({ ...s, ...photoChange(s, filled.get(s)!) })),
+      });
+    }
+    last += 2;
+  }
+  return { added, left };
 }
 
 /** An item as autofill returned it, ready to be saved as a new one. */
@@ -175,19 +336,21 @@ function newBackground(background: Json | null, creator: { id: number }): Json |
   return rest;
 }
 
+const newPage = (page: Page, creator: { id: number }): Json => ({
+  client_id: randomUUID(),
+  position: page.position,
+  creator,
+  background: newBackground(page.background, creator),
+  content_items: page.content_items.map((i) => newItem(i, creator)),
+});
+
 /** A save that replaces the project's pages with the ones autofill laid out. */
 export function autofillBody(project: Project, filled: Page[]): Json {
   const creator = only(project.creator);
   const current = new Map(project.pages.map((p) => [p.position, p]));
   const pages = filled.map((page): Json => {
     const old = current.get(page.position);
-    return {
-      ...(old ? keepPage(old) : { client_id: randomUUID() }),
-      position: page.position,
-      creator,
-      background: newBackground(page.background, creator),
-      content_items: page.content_items.map((i) => newItem(i, creator)),
-    };
+    return { ...newPage(page, creator), ...(old ? keepPage(old) : {}) };
   });
   const untouched = project.pages.filter((p) => !filled.some((f) => f.position === p.position));
   return saveBody(project, [...pages, ...untouched.map(keepPage)], filled, 'autofill');

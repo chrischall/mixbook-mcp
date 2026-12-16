@@ -6,7 +6,7 @@ import { defineServerBootSuite } from '@chrischall/mcp-utils/test';
 defineServerBootSuite({
   root: join(import.meta.dirname, '..'),
   minTools: 23,
-  mustInclude: ['mixbook_healthcheck', 'mixbook_create_book', 'mixbook_get_cart'],
+  mustInclude: ['mixbook_healthcheck', 'mixbook_create_project', 'mixbook_get_cart'],
   blankEnv: ['MIXBOOK_SESSION'],
   build: 'skip-if-missing',
 });

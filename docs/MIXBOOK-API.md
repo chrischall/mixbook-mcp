@@ -27,22 +27,37 @@ Never to be used: `my/payment*`, `my/credit_cards*`, `payment_method*`, gift car
 ## Making a book
 
 1. **Upload**: `POST https://upload.mixbook.com/upload/photo?version=2`, multipart `Filedata`, `Filename`, `uid`, `oauth_token`, `oauth_token_secret`, `session_uuid`, header `x-correlation-id`. Answers `{id, photo: [id, name, width, height, …]}`. Camera rotation is applied.
-2. **Create**: GraphQL `createProject`. The template's `productGroupId` must be the product's (2 square, 3 portrait, 4 landscape), and `tagGroupId` one of the template's.
-3. **Lay out**: `POST /api/projects/:id/autofill` works out the pages and stores nothing. It places only photos that are not placed yet. On a filled book it returned no layout, or one that removed the placed photos and reset the title. GraphQL `autofillProject` stores by itself, and cut a 20-page book to 3 pages (the product needs 9).
+2. **Create**: GraphQL `createProject`. The template's `productGroupId` must be the product's (books: 2 square, 3 portrait, 4 landscape), and `tagGroupId` one of the template's. All seven kinds were created this way.
+3. **Lay out**: `POST /api/projects/:id/autofill` works out the pages and stores nothing. It places only photos that are not placed yet. On a filled book it returned no layout, or one that removed the placed photos and reset the title. GraphQL `autofillProject` stores by itself, and cut a 20-page book to 3 pages (the product needs 9). For a calendar, card, label or wall print, autofill is a 500, so `mixbook_place_photos` fills the slots itself.
 4. **Read**: `GET my/projects/:id/content`.
 5. **Save**: `PUT /api/projects/:id?clientSessionId=<uuid>` with `{project: {…, pages, modified_at}, trigger}`; `trigger` is `autosave` or `autofill`.
    - A page left out is deleted. An unchanged page is `{id, client_id: "page-<id>"}`; an unchanged item is `{id, client_id, type}`.
    - A new item has no `id`, a new `client_id`, and its photo, sticker and background as `{id}`; `logo` becomes `logo_id`. A background goes without `overflow`, `type` and `related_item_*`.
    - An old `modified_at` is a 409.
-6. **Cart**: `POST my/cart/sync_item` {project_id, product_id, quantity, cart_item_id}; 0 removes. It accepts a book with too few pages. `GET my/cart/set_shipping_method?shipping_option_id=`. `GET my/cart/set_coupon?coupon_code=` answers 200 to a wrong code and keeps the old one.
+6. **Cart**: `POST my/cart/sync_item` {project_id, product_id, quantity, cart_item_id}; 0 removes. It accepts a book with too few pages, and cards in a quantity the website does not offer (1, 7). A card in the cart adds a blank project of type `ENVELOPE` to the account. `GET my/cart/set_shipping_method?shipping_option_id=`. `GET my/cart/set_coupon?coupon_code=` answers 200 to a wrong code and keeps the old one.
 
-Positions: -1 front cover, -2 back cover, -3 spine, then 1 and up. Only the front cover is drawn as a picture (`coverUrl`), some seconds after a change.
+Positions: -1 front cover, -2 back cover, -3 spine, -4 and -5 inside the jacket, -6 and -7 inside a folded card, then 1 and up. A calendar page is -(month × 1000 + year × 10 + side), so -1272 is January 2027, the side with the days. Only the front cover is drawn as a picture (`coverUrl`), some seconds after a change. `creation/page_preview` answered `success: false` to everything tried.
+
+A picture across two pages is two items, one on each page, that name each other in `related_item_id`. Both must be changed.
 
 A project id that does not exist is a 404. `archiveProject` and `restoreProject` undo each other, and the `ALL` filter lists archived projects too. After REST `my/project/delete`, a restore fails: it is permanent.
 
 ## Text
 
 A text prints from `text_document.flow`, the position of every word. Text saved without it does not print. One page unit is the page's shorter side, an em is the font size / 576, and each side has 3 points of padding. The line breaks and positions `src/text.ts` works out were the same as in 34 layouts saved by Mixbook (largest baseline difference 0.0015). The fonts are at `https://mixbook.s3.amazonaws.com/html-fonts/current/`.
+
+## Products
+
+GraphQL `products { books calendars cards canvasPrints metalPrints acrylicPrints posterPrints labels }`. Only cards have price steps (`pricing.tiers`, from 5 to 250 in fives; some start at 15). Wall prints have one blank design with one slot. Two metal prints (16 x 20 and 20 x 16 in) had no design at all.
+
+## Drawing a page (`src/render.ts`)
+
+The rules are those of the editor. They were compared with Mixbook's own covers of a book, a card, a calendar and a label, and with its pictures of three inside pages of a design (`media.mixbook.com/images/templates/<template>_1_<position>_l.jpg`): the layout, fonts and word positions were the same.
+
+- The page's proportions are `intended_product.effective_aspect_ratio`, not width / height. The shorter side is 1.
+- `rel_x` and `rel_y` are an item's center, counted from the center of the page; it turns about its top left corner.
+- A border is as thick as `border_thickness` and lies inside the box. Foil is always on top.
+- A calendar's days are drawn by the editor, not saved: 7 columns, 6 rows, and the months before and after in the last two cells.
 
 ## All REST actions of the website
 

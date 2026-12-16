@@ -84,6 +84,11 @@ describe('signing in', () => {
     await expect(new MixbookClient().whoAmI()).rejects.toThrow(/no Mixbook sign-in is configured/);
   });
 
+  it('says to approve the browser extension first when that is what is missing', async () => {
+    bootstrap.mockRejectedValueOnce(new Error('fetchproxy: pairing not yet approved for "mixbook-mcp". Approve pair code 1234-5678, then retry.'));
+    await expect(new MixbookClient().whoAmI()).rejects.toMatchObject({ message: expect.stringContaining('1234-5678'), hint: expect.stringMatching(/approve first/) });
+  });
+
   it('still signs in when the sign-in cannot be saved, or saving is off', async () => {
     process.env.MIXBOOK_SESSION_FILE = '/dev/null/session.json';
     expect((await new MixbookClient().whoAmI()).source).toBe('browser');

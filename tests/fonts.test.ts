@@ -2,6 +2,15 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { FONTS_URL, FontLibrary } from '../src/fonts.js';
 import { STYLE } from './_mixbook.js';
 
+/** A glyph's outline as fontkit moves it about: one point. */
+const shape = vi.hoisted(() => function at(x: number, y: number, sx: number, sy: number): object {
+  return {
+    translate: (dx: number, dy: number) => at(x + dx, y + dy, sx, sy),
+    scale: (kx: number, ky: number) => at(x * kx, y * ky, sx * kx, sy * ky),
+    toSVG: () => `M${+x.toFixed(3)} ${+y.toFixed(3)}x${sx},${sy}`,
+  };
+});
+
 // A stand-in for fontkit: Mixbook's fonts are licensed, so none is kept here. The "file" says which characters it has.
 vi.mock('fontkit/core', () => ({
   registerFormat: vi.fn(),
@@ -10,7 +19,11 @@ vi.mock('fontkit/core', () => ({
     return {
       unitsPerEm: 1000, hhea: { ascent: 900, descent: -300 },
       hasGlyphForCodePoint: (code: number) => chars.includes(String.fromCodePoint(code)),
-      layout: (run: string) => ({ advanceWidth: run.length * wide }),
+      layout: (run: string) => ({
+        advanceWidth: run.length * wide,
+        positions: [...run].map(() => ({ xAdvance: wide, xOffset: 100, yOffset: 0 })),
+        glyphs: [...run].map(() => ({ path: shape(0, 0, 1, 1) })),
+      }),
     };
   },
 }));
@@ -89,4 +102,16 @@ it('tries again after a failed download', async () => {
   await expect(fonts.metrics(avenir, 'a')).rejects.toThrow(/HTTP 503/);
   files['supported_fonts.json'] = list;
   expect((await fonts.metrics(avenir, 'a')).width('a')).toBe(0.5);
+});
+
+it('draws a word letter after letter, in ems and right side up', async () => {
+  expect(await new FontLibrary().outline(avenir, 'aé')).toEqual({ path: 'M0.1 0x0.001,-0.001M0.6 0x0.001,-0.001', whole: true });
+});
+
+it('leaves a character out of a drawing when no font file has it', async () => {
+  expect(await new FontLibrary().outline(avenir, 'a中')).toEqual({ path: 'M0.1 0x0.001,-0.001', whole: false });
+  // No file of this font has accents or curly quotes.
+  files['basic_400_normal_latin-basic.css'] = 'src: url(reg.woff)';
+  expect(await new FontLibrary().outline({ ...STYLE, family: 'Basic' }, 'aé')).toEqual({ path: 'M0.1 0x0.001,-0.001', whole: false });
+  expect(await new FontLibrary().outline(avenir, 'a\u200b')).toMatchObject({ whole: true });
 });

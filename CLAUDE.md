@@ -4,7 +4,7 @@ Guidance for Claude Code when working in this repository.
 
 ## What this is
 
-An MCP server for Mixbook. It makes photo books and fills the cart on the user's own account. **It never checks out.** `src/api.ts` is the whole list of requests it can send, and `tests/api.test.ts` fails when that list changes. Before adding one, check that it does not order, pay, or close anything. Many Mixbook `GET` requests are changes, so the method tells you nothing.
+An MCP server for Mixbook. It makes photo books, calendars, cards, labels and wall prints, shows their pages, and fills the cart on the user's own account. **It never checks out.** `src/api.ts` is the whole list of requests it can send, and `tests/api.test.ts` fails when that list changes. Before adding one, check that it does not order, pay, or close anything. Many Mixbook `GET` requests are changes, so the method tells you nothing.
 
 `docs/MIXBOOK-API.md` has the two APIs and everything seen live.
 
@@ -21,10 +21,13 @@ An MCP server for Mixbook. It makes photo books and fills the cart on the user's
 - **Text prints from `text_document.flow`, the position of each word, not from the text.** So `src/text.ts` breaks the lines itself, with Mixbook's font files. A change there must still match the layouts Mixbook's editor saves.
 - **Mixbook's fonts are licensed.** They are read when needed and kept in memory only. Never save or commit one.
 - **`mixbook_autofill` refuses a book that has photos on its pages.** Live, it removed placed photos and reset the title.
-- **Use REST autofill, not GraphQL `autofillProject`,** which cut a 20-page book to 3 pages. The cart takes a book that is too short to print, so `mixbook_add_to_cart` checks the page limits.
+- **Use REST autofill, not GraphQL `autofillProject`,** which cut a 20-page book to 3 pages. The cart takes a book that is too short to print, or cards in a quantity that is not sold, so `mixbook_add_to_cart` checks both.
+- **`src/render.ts` copies the rules of Mixbook's editor.** Mixbook cannot draw a page for anyone else. Anything not drawn must be named in `missing`, never skipped in silence. After a change, compare a page with Mixbook's picture of it (see the docs).
+- **A picture across two pages is two linked items** (`related_item_id`). `placePhoto` changes both; `photoSlots` counts them once.
+- **Autofill is for books only.** It answers a server error for everything else.
 - **There is no project delete, on purpose.** Mixbook's cannot be undone, so the tools archive.
 - **A coupon that is refused answers 200** and leaves the old one. Compare the cart afterwards.
-- `scripts/bundle.mjs` swaps in fontkit's browser version of one file; the bundle does not start without it.
+- `scripts/bundle.mjs` swaps in fontkit's browser version of one file (the bundle does not start without it) and puts the SVG renderer inside the bundle (it is the larger half of it).
 
 ## Not known
 

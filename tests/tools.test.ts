@@ -3,7 +3,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { callConfirmed, confirmPreview, parseToolResult, textOf, type TestHarness } from '@chrischall/mcp-utils/test';
 import type { MixbookClient } from '../src/client.js';
-import { SECRETS, makeProject, json, photoItem, startTools, textItem, type FakeMixbook } from './_mixbook.js';
+import { SECRETS, makeProject, json, page, photoItem, startTools, textItem, type FakeMixbook } from './_mixbook.js';
+
+const CALENDAR = { id: 700, marketing_name: 'Wall', width: 11, height: 8.5, effective_aspect_ratio: 11 / 8.5 };
 
 let h: TestHarness;
 let client: MixbookClient;
@@ -42,12 +44,25 @@ describe('mixbook_healthcheck', () => {
 
 describe('the catalog', () => {
   it('lists the books on sale, cheapest first', async () => {
-    const { books } = await run('mixbook_list_books');
-    expect(books.map((b: any) => [b.product_id, b.shape])).toEqual([['69', 'landscape'], ['67', 'square'], ['71', 'portrait']]);
-    expect(books[0]).toEqual({ product_id: '69', shape: 'landscape', inches: '11 x 8.5', cover: 'Matte Hardcover', paper: 'Semi-Gloss', price_usd: 34.99, pages_included: 20, extra_page_usd: 1.79, pages: '9 to 400' });
-    expect((await run('mixbook_list_books', { shape: 'square' })).books).toHaveLength(1);
+    const { products, matches } = await run('mixbook_list_products');
+    expect(matches).toBe(3);
+    expect(products.map((b: any) => [b.product_id, b.shape])).toEqual([['69', 'landscape'], ['67', 'square'], ['71', 'portrait']]);
+    expect(products[0]).toEqual({ product_id: '69', name: '11 x 8.5 in Matte Hardcover, Semi-Gloss', shape: 'landscape', price_usd: 34.99, pages: '9 to 400', pages_included: 20, extra_page_usd: 1.79 });
+    expect((await run('mixbook_list_products', { shape: 'square' })).products).toHaveLength(1);
   });
-  it('finds book designs, best sellers first, and leaves out cards', async () => {
+  it('lists the other products, with the quantities a card is sold in', async () => {
+    const names = async (args: object) => (await run('mixbook_list_products', { ...args })).products.map((p: any) => p.name);
+    expect(await run('mixbook_list_products', { type: 'card', query: 'flat SIGNATURE' })).toEqual({
+      products: [{ product_id: '300', name: '7 x 5 in Flat Card, Signature Matte, Square corners', shape: 'landscape', price_usd: 2.51, smallest_quantity: 5, largest_quantity: 10, price_at_largest_usd: 2.44 }],
+      matches: 1,
+    });
+    expect(await names({ type: 'card', query: 'folded' })).toEqual(['7 x 5 in Folded Card, Gold foil, magnet']);
+    expect(await names({ type: 'calendar' })).toEqual(['11 x 8.5 in Wall Calendar']);
+    expect(await names({ type: 'canvas' })).toEqual(['10 x 8 in Canvas Print, Personal']);
+    expect(await names({ type: 'poster' })).toEqual(['14 x 11 in Glossy Poster Print']);
+    expect(await names({ type: 'label' })).toEqual([]);
+  });
+  it('finds book designs, best sellers first, and leaves out the rest', async () => {
     expect(await run('mixbook_search_themes')).toEqual({
       themes: [{ template_id: '302', theme: 'Blank', pages: 20, photos: 8 }, { template_id: '300', theme: 'Sunny', pages: 20, photos: 8 }, { template_id: '301', theme: 'Sunny', pages: 20, photos: 8 }],
       matches: 3,
@@ -58,10 +73,13 @@ describe('the catalog', () => {
     expect(await ids({ category: 'travel' })).toEqual(['300']);
     expect(await ids({ product_id: 69 })).toEqual(['301']);
     expect(await ids({ limit: 1 })).toEqual(['302']);
+    expect(await ids({ type: 'card', category: 'holiday' })).toEqual(['900']);
+    expect(await run('mixbook_search_themes', { product_id: 3001 })).toEqual({ themes: [{ template_id: '950', theme: 'Plain' }], matches: 1 });
   });
   it('names the choices when a category or product is unknown', async () => {
     expect((await run('mixbook_search_themes', { category: 'cats' })).error).toMatch(/no book category[\s\S]*Travel Photo Books/);
-    expect((await run('mixbook_search_themes', { product_id: 5 })).error).toMatch(/no photo book with product_id 5/);
+    expect((await run('mixbook_search_themes', { type: 'canvas', category: 'cats' })).error).toMatch(/no canvas category[\s\S]*has no categories/);
+    expect((await run('mixbook_search_themes', { product_id: 5 })).error).toMatch(/sells nothing with product_id 5/);
   });
   it('shows covers, and leaves out one that will not load', async () => {
     fake.on('/302.jpg', () => new Response('', { status: 404 }));
@@ -136,19 +154,21 @@ describe('projects', () => {
   });
 
   it('copes with a project Mixbook has no cover or product name for, and an unusual page', async () => {
-    fake.projects.set(11, makeProject({ intended_product: { id: 67, marketing_name: 'Book' }, pages: [{ id: 1, position: -4, background: null, content_items: [textItem(1, 'x')] }] }));
+    fake.projects.set(11, makeProject({ intended_product: { id: 67, marketing_name: 'Book', width: 8.5, height: 8.5, effective_aspect_ratio: 1 }, pages: [{ id: 1, position: -4, background: null, content_items: [textItem(1, 'x')] }] }));
     fake.on('ProjectQuery', () => json({ data: { project: null } }));
-    expect(await run('mixbook_get_project', { project_id: 11 })).toMatchObject({ product: 'Book', contents: [{ page: 'inside cover -4' }] });
+    expect(await run('mixbook_get_project', { project_id: 11 })).toMatchObject({ product: 'Book', contents: [{ page: 'front inside jacket' }] });
+    fake.projects.set(11, makeProject({ pages: [-9, -2, -7, -6, -1].map((p) => page(p, [textItem(-p, 'x')])) }));
+    expect((await run('mixbook_get_project', { project_id: 11 })).contents.map((c: any) => c.page)).toEqual(['front cover', 'front inside', 'back inside', 'page -9', 'back cover']);
   });
 
   it('creates a book and lays the photos out', async () => {
-    const made = await run('mixbook_create_book', { product_id: 67, template_id: 300, title: 'Trip', photo_ids: [21, '22'] });
-    expect(made).toEqual({ project_id: 12, name: 'Trip', book: '8.5 x 8.5 in Matte Hardcover, Semi-Gloss', theme: 'Sunny', pages: 21, photo_slots: 1, photos_placed: 1 });
+    const made = await run('mixbook_create_project', { product_id: 67, template_id: 300, title: 'Trip', photo_ids: [21, '22'] });
+    expect(made).toEqual({ project_id: 12, name: 'Trip', product: '8.5 x 8.5 in Matte Hardcover, Semi-Gloss', theme: 'Sunny', pages: 21, photo_slots: 1, photos_placed: 1, photos_not_placed: 1 });
     expect(fake.to('CreateProject')[0]!.body.variables).toEqual({ productId: 67, templateId: 300, tagGroupId: 1800, origin: 'app', photoIds: ['21', '22'], quantity: 1, title: 'Trip' });
   });
 
   it('saves a layout the way Mixbook accepts it', async () => {
-    await run('mixbook_create_book', { product_id: 67, template_id: 300, title: 'Trip', photo_ids: [21] });
+    await run('mixbook_create_project', { product_id: 67, template_id: 300, title: 'Trip', photo_ids: [21] });
     const { trigger, project } = lastSave();
     expect(trigger).toBe('autofill');
     expect(project).toMatchObject({ modified_at: '2026-12-15T18:00:00.000Z', photos: [{ id: 21 }], stickers: [{ id: 80 }, { id: 81 }], backgrounds: [{ id: 70 }, { id: 71 }], creator: { id: 1 }, template: { id: 300 }, intended_product: { id: 67 } });
@@ -170,24 +190,39 @@ describe('projects', () => {
   });
 
   it('leaves the slots empty when asked, or when there are no photos', async () => {
-    expect(await run('mixbook_create_book', { product_id: 67, template_id: 300, title: 'Trip', photo_ids: [21], autofill: false })).toMatchObject({ photos_placed: 0 });
-    expect(await run('mixbook_create_book', { product_id: 67, template_id: 300, title: 'Trip' })).toMatchObject({ photos_placed: 0 });
+    expect(await run('mixbook_create_project', { product_id: 67, template_id: 300, title: 'Trip', photo_ids: [21], place_photos: false })).toMatchObject({ photos_placed: 0 });
+    expect(await run('mixbook_create_project', { product_id: 67, template_id: 300, title: 'Trip' })).toMatchObject({ photos_placed: 0 });
     expect(fake.to('/autofill')).toEqual([]);
   });
 
   it('checks the product and the design before it creates anything', async () => {
-    const error = async (product_id: number, template_id: number) => (await run('mixbook_create_book', { product_id, template_id, title: 'T' })).error;
-    expect(await error(99, 300)).toMatch(/no photo book with product_id 99/);
-    expect(await error(67, 900)).toMatch(/no book design with template_id 900/);
-    expect(await error(67, 301)).toMatch(/"Sunny" does not fit the 8.5 x 8.5 in/);
+    const error = async (product_id: number, template_id: number) => (await run('mixbook_create_project', { product_id, template_id, title: 'T' })).error;
+    expect(await error(99, 300)).toMatch(/sells nothing with product_id 99/);
+    expect(await error(67, 5)).toMatch(/no design with template_id 5/);
+    expect(await error(67, 900)).toMatch(/"A card" \(900\) does not fit/);
+    expect(await error(67, 301)).toMatch(/"Sunny" \(301\) does not fit the 8.5 x 8.5 in/);
     expect(fake.to('CreateProject')).toEqual([]);
   });
 
   it('reports a refusal, and never loses the id of a book that was made', async () => {
     fake.on('/autofill', () => json({}, 500));
-    expect((await run('mixbook_create_book', { product_id: 67, template_id: 300, title: 'T', photo_ids: [21] })).error).toMatch(/the book was made \(project 12\)[\s\S]*Do not create it again/);
+    expect((await run('mixbook_create_project', { product_id: 67, template_id: 300, title: 'T', photo_ids: [21] })).error).toMatch(/the project was made \(12\)[\s\S]*Do not create it again/);
     fake.on('CreateProject', () => json({ data: { createProject: { project: null, errors: ['Request Failed'] } } }));
-    expect((await run('mixbook_create_book', { product_id: 67, template_id: 300, title: 'T' })).error).toMatch(/did not create the book/);
+    expect((await run('mixbook_create_project', { product_id: 67, template_id: 300, title: 'T' })).error).toMatch(/did not create the project/);
+  });
+
+  // Seen live: Mixbook's own layout answers a server error for everything but a book.
+  it('places the photos itself in anything that is not a book', async () => {
+    fake.made[700] = { intended_product: { ...CALENDAR }, pages: [page(-1272, []), page(-1271, [photoItem(2, null)]), page(-1, [photoItem(1, null)])] };
+    expect(await run('mixbook_create_project', { product_id: 700, template_id: 951, title: 'Year', photo_ids: [21, 22] })).toEqual({
+      project_id: 12, name: 'Year', product: '11 x 8.5 in Wall Calendar', theme: 'Plain', pages: 3, photo_slots: 2, photos_placed: 2,
+    });
+    expect(fake.to('/autofill')).toEqual([]);
+    expect(fake.to('CreateProject')[0]!.body.variables).toMatchObject({ tagGroupId: 500 });
+    expect((await run('mixbook_get_project', { project_id: 12 })).contents.map((c: any) => [c.page, c.photo_slots[0].photo_id])).toEqual([['front cover', 21], ['January 2027 picture', 22]]);
+    // A wall print has no category, so its own first tag is used.
+    await run('mixbook_create_project', { product_id: 3001, template_id: 950, title: 'Wall' });
+    expect(fake.to('CreateProject').at(-1)!.body.variables).toMatchObject({ tagGroupId: 1250 });
   });
 
   it('adds photos, and names the ones that are not on the account', async () => {
@@ -205,6 +240,8 @@ describe('projects', () => {
   it('refuses to lay out a book that has photos in it, or none to place', async () => {
     fake.projects.set(11, makeProject({ pages: [{ id: 1, position: 1, background: null, content_items: [photoItem(1, 21)] }] }));
     expect((await run('mixbook_autofill', { project_id: 11 })).error).toMatch(/already has photos on its pages/);
+    fake.projects.set(11, makeProject({ pages: [page(-1, [])] }));
+    expect((await run('mixbook_autofill', { project_id: 11 })).error).toMatch(/only photo books[\s\S]*mixbook_place_photos/);
     fake.projects.set(11, makeProject({ photos: [] }));
     expect((await run('mixbook_autofill', { project_id: 11 })).error).toMatch(/no photos to lay out/);
     expect(fake.to('/autofill')).toEqual([]);
@@ -247,6 +284,20 @@ describe('projects', () => {
     expect(placed()).toMatchObject({ image_width: 0.6, image_height: 1.2, image_offset_x: 0, image_offset_y: expect.closeTo(-0.4) });
   });
 
+  // Seen live: each page holds its own half, and both name the other.
+  it('changes both halves of a picture across two pages, which is one slot', async () => {
+    const half = (id: number, other: number, rel_x: number) => photoItem(id, null, { rel_x, rel_width: 2, related_item_id: other });
+    fake.projects.set(11, makeProject({ pages: [page(3, [half(2, 1, -0.5)]), page(2, [half(1, 2, 0.5)])] }));
+    const { photo_slots, contents } = await run('mixbook_get_project', { project_id: 11 });
+    expect(photo_slots).toBe(1);
+    expect(contents).toEqual([{ page: 'page 2', texts: [], photo_slots: [{ item_id: 1, photo_id: null, shape: 5, across_two_pages: true }] }]);
+    await run('mixbook_set_photo', { project_id: 11, item_id: 1, photo_id: 21 });
+    expect(fake.projects.get(11)!.pages.flatMap((p) => p.content_items.map((i) => i.photo))).toEqual([{ id: 21 }, { id: 21 }]);
+    // A link to something that is gone.
+    fake.projects.set(11, makeProject({ pages: [page(2, [half(1, 9, 0.5)])] }));
+    expect(await run('mixbook_set_photo', { project_id: 11, item_id: 1, photo_id: 21 })).toMatchObject({ photo_id: 21 });
+  });
+
   it('refuses a photo or slot that is not there', async () => {
     expect((await run('mixbook_set_photo', { project_id: 11, item_id: 103, photo_id: 5 })).error).toMatch(/photo 5 is not on this account/);
     expect((await run('mixbook_set_photo', { project_id: 11, item_id: 102, photo_id: 21 })).error).toMatch(/no photo slot with item id 102/);
@@ -258,6 +309,97 @@ describe('projects', () => {
     expect(fake.archived.has(11)).toBe(true);
     expect(await run('mixbook_restore_project', { project_id: 11 })).toEqual({ project_id: '11', archived: false });
     expect((await run('mixbook_restore_project', { project_id: 5 })).error).toMatch(/did not restore the project/);
+  });
+});
+
+describe('placing photos', () => {
+  const wide = { width: 3000, height: 2000 };
+  const tall = { width: 2000, height: 3000 };
+  const onPage = (position: number) => fake.projects.get(11)!.pages.find((p) => p.position === position)!.content_items.map((i) => i.photo?.id);
+
+  it('fills the empty slots in reading order, wide photos in wide slots, and changes nothing else', async () => {
+    const narrow = { rel_width: 0.3, rel_height: 0.6 };
+    fake.projects.set(11, makeProject({
+      photos: [{ id: 1, ...wide }, { id: 2, ...wide }, { id: 3, ...tall }, { id: 4, ...wide }, { id: 5, ...wide }],
+      pages: [page(2, [photoItem(13, null)]), page(1, [photoItem(11, null, narrow), textItem(9, 'x'), photoItem(12, null)]), page(-1, [photoItem(10, 1)])],
+    }));
+    expect(await run('mixbook_place_photos', { project_id: 11 })).toEqual({ project_id: '11', placed_now: 3, pages: 2, photo_slots: 4, photos_placed: 4, photos_not_placed: 1 });
+    expect([onPage(-1), onPage(1), onPage(2)]).toEqual([[1], [3, undefined, 2], [4]]);
+    expect((await run('mixbook_place_photos', { project_id: 11 })).error).toMatch(/no empty photo slot/);
+  });
+
+  it('adds photos to the project first, and refuses ones that are not on the account or are placed already', async () => {
+    expect(await run('mixbook_place_photos', { project_id: 11, photo_ids: [21, 22] })).toMatchObject({ placed_now: 2, photos_placed: 2 });
+    expect(fake.to('add_photos')[0]!.body).toEqual({ photo_ids: [22] });
+    expect((await run('mixbook_place_photos', { project_id: 11, photo_ids: [21] })).error).toMatch(/every photo of this project is on a page/);
+    expect((await run('mixbook_place_photos', { project_id: 11, photo_ids: [5] })).error).toMatch(/not on this account: 5/);
+  });
+
+  it('adds pages in twos, in the style of the same side of the book, and says what they cost', async () => {
+    const photos = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, ...wide }));
+    const pages = [
+      page(-1, []), page(1, [photoItem(1, 1), textItem(2, 'Caption')]), page(2, [photoItem(3, 1), photoItem(4, 1)]), page(3, [photoItem(5, 1, { related_item_id: 99 })]),
+      ...Array.from({ length: 17 }, (_, i) => page(i + 4, [])),
+    ];
+    fake.projects.set(11, makeProject({ photos, pages }));
+    expect(await run('mixbook_place_photos', { project_id: 11, add_pages: true })).toEqual({
+      project_id: '11', placed_now: 5, pages_added: 4, pages_above_included: 4, extra_pages_usd: 7.16, pages: 24, photo_slots: 9, photos_placed: 9,
+    });
+    // Page 21 is a right page with one photo, 22 a left page with two, and so on until the photos run out.
+    expect([21, 22, 23, 24].map(onPage)).toEqual([[2], [3, 4], [5], [6]]);
+    const { project } = lastSave();
+    expect(project.pages.at(-1)).toMatchObject({ position: 24, background: { background: { id: 70 } }, creator: { id: 1 } });
+    expect(project.pages.at(-1)).not.toHaveProperty('id');
+    expect(project.pages.at(-1).content_items[0]).not.toHaveProperty('id');
+  });
+
+  it('uses a page of the other side when it has to, and stops at the most pages the book can have', async () => {
+    const photos = [1, 2].map((id) => ({ id, ...wide }));
+    const pages = [page(1, [photoItem(1, 1)]), ...Array.from({ length: 398 }, (_, i) => page(i + 2, []))];
+    fake.projects.set(11, makeProject({ photos, pages }));
+    expect((await run('mixbook_place_photos', { project_id: 11, add_pages: true })).error).toMatch(/no empty photo slot/);
+    fake.projects.set(11, makeProject({ photos, pages: pages.slice(0, 2) }));
+    expect(await run('mixbook_place_photos', { project_id: 11, add_pages: true })).toMatchObject({ pages_added: 2, pages_above_included: 0, extra_pages_usd: 0 });
+    expect([3, 4].map(onPage)).toEqual([[2], []]);
+  });
+
+  it('copies the page with the fewest slots when there are fewer photos than any page holds', async () => {
+    const photos = [1, 2].map((id) => ({ id, ...wide }));
+    const slots = (from: number, n: number) => Array.from({ length: n }, (_, i) => photoItem(from + i, 1));
+    fake.projects.set(11, makeProject({ photos, pages: [page(1, slots(1, 3)), page(2, []), page(3, slots(11, 2)), page(4, slots(21, 2)), page(5, slots(31, 4)), page(6, [])] }));
+    await run('mixbook_place_photos', { project_id: 11, add_pages: true });
+    expect([7, 8].map(onPage)).toEqual([[2], []]);
+    expect(lastSave().project.pages.at(-2).content_items[0]).toMatchObject({ rel_width: 0.6 });
+  });
+
+  it('adds no pages to anything that is not a book, or to a book without a page to copy', async () => {
+    fake.projects.set(11, makeProject({ intended_product: CALENDAR, pages: [page(-1, [])] }));
+    expect((await run('mixbook_place_photos', { project_id: 11, add_pages: true })).error).toMatch(/only a photo book[\s\S]*take 0 of the 1 photos/);
+    fake.projects.set(11, makeProject({ pages: [page(-1, [])] }));
+    expect((await run('mixbook_place_photos', { project_id: 11, add_pages: true })).error).toMatch(/no empty photo slot/);
+  });
+});
+
+describe('mixbook_show_pages', () => {
+  it('draws the pages asked for, by number or name', async () => {
+    const result = await h.callTool('mixbook_show_pages', { project_id: 11, pages: ['Front Cover', 2, '1'] });
+    expect(parseToolResult(result)).toEqual({ project_id: '11', pages: [{ page: 'front cover' }, { page: 'page 2' }, { page: 'page 1' }] });
+    const shown = result.content.filter((c) => c.type === 'image');
+    expect(shown.map((c) => c.mimeType)).toEqual(['image/png', 'image/png', 'image/png']);
+    // The header of a PNG has its width and height.
+    const png = Buffer.from(shown[0]!.data as string, 'base64');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([800, 800]);
+  });
+  it('says what it could not draw, and names the pages when one is not there', async () => {
+    fake.projects.set(11, makeProject({ intended_product: CALENDAR, pages: [page(-2, [{ ...photoItem(1, null), type: 'page_logo_item' }]), page(-11271, [])] }));
+    expect(await run('mixbook_show_pages', { project_id: 11, pages: ['back cover'] })).toMatchObject({ pages: [{ page: 'back cover', not_drawn: ['the Mixbook logo'] }] });
+    expect((await run('mixbook_show_pages', { project_id: 11, pages: [3] })).error).toMatch(/no page called "3"[\s\S]*It has: November 2027 picture, back cover/);
+  });
+  it('asks Mixbook for the pictures on the page', async () => {
+    const urls = [{ width: 900, height: 600, url: 'https://media.mixbook.com/photo.png' }];
+    fake.projects.set(11, makeProject({ photos: [{ id: 21, ...{ width: 900, height: 600 }, urls }], pages: [page(1, [photoItem(1, 21)])] }));
+    await run('mixbook_show_pages', { project_id: 11, pages: [1] });
+    expect(fake.to('/photo.png')).toHaveLength(1);
   });
 });
 
@@ -293,12 +435,19 @@ describe('the cart', () => {
   });
 
   // Seen live: Mixbook put a 3-page book in the cart although the product takes 9 or more.
-  it('refuses a book too short to print, and anything that is not a book', async () => {
+  it('refuses a book too short to print, and a product that is not sold', async () => {
     fake.projects.set(11, makeProject({ pages: makeProject().pages.slice(0, 7) }));
     expect((await run('mixbook_add_to_cart', { project_id: 11 })).error).toMatch(/has 4 pages, and the .* takes 9 to 400/);
-    fake.projects.set(11, makeProject({ intended_product: { id: 700 } }));
-    expect((await run('mixbook_add_to_cart', { project_id: 11 })).error).toMatch(/not a photo book/);
+    fake.projects.set(11, makeProject({ intended_product: { ...CALENDAR, id: 5 } }));
+    expect((await run('mixbook_add_to_cart', { project_id: 11 })).error).toMatch(/sells nothing with product_id 5/);
     expect(fake.to('sync_item')).toEqual([]);
+  });
+
+  // Seen live: Mixbook's cart took 1 and 7 cards, which its website does not offer.
+  it('takes cards only in the quantities they are sold in, and other products of any page count', async () => {
+    fake.projects.set(11, makeProject({ intended_product: { ...CALENDAR, id: 300 }, pages: [page(-1, [])] }));
+    expect((await run('mixbook_add_to_cart', { project_id: 11, quantity: 7 })).error).toMatch(/does not sell 7 of the 7 x 5 in Flat Card[\s\S]*5, 10\./);
+    expect(await confirmed('mixbook_add_to_cart', { project_id: 11, quantity: 10 })).toMatchObject({ items: [{ quantity: 10 }] });
   });
 
   describe('with a book in it', () => {

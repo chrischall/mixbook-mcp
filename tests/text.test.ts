@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitText, readStyle, readText, tidyText, writeDoc, type FontMetrics, type TextStyle } from '../src/text.js';
+import { fitText, readStyle, readText, styledWords, tidyText, writeDoc, type FontMetrics, type TextStyle } from '../src/text.js';
 
 // Every letter half an em wide, with round numbers for the line.
 const font: FontMetrics = { ascent: 0.8, descent: 0.2, width: (t) => t.length / 2 };
@@ -80,5 +80,24 @@ describe('laying text out', () => {
   it('refuses text that cannot fit, and leaves small text at its size', () => {
     expect(() => fit('x'.repeat(200))).toThrow(/does not fit/);
     expect(fit('hi', { size: 5 }).size).toBe(5);
+  });
+});
+
+describe('the words of a saved text, with their places', () => {
+  it('gives each word the look of the run it is in', () => {
+    const doc = '<p text-align="left"><s font-family="Futura" color="#111111">Tom &amp; <s font-weight="700" color="#222222">Ann</s> x</s></p>';
+    const flow = [{ o: 0, l: 3 }, { o: 4, l: 1 }, { o: 6, l: 3 }, { o: 10, l: 1 }].map((w, i) => ({ x: i, y: 1, w: 0, h: 0, a: 0, d: 0, ...w }));
+    expect(styledWords({ doc, flow }).map((w) => [w.word, w.x, w.style.color, w.style.weight])).toEqual([
+      ['Tom', 0, '#111111', 400], ['&', 1, '#111111', 400], ['Ann', 2, '#222222', 700], ['x', 3, '#111111', 400],
+    ]);
+  });
+  it('reads an old text, which does not say which word is where', () => {
+    const at = { x: 0, y: 0, w: 0, h: 0, a: 0, d: 0 };
+    expect(styledWords({ doc: writeDoc('one two', style), flow: [at, at, at] }).map((w) => w.word)).toEqual(['one', 'two']);
+    expect(styledWords({ doc: writeDoc('one', style), flow: [{ ...at, o: 50, l: 1 }] })).toMatchObject([{ word: '', style }]);
+  });
+  it('places what fitText wrote', () => {
+    const { document } = fitText('ab cd\nef', style, font, { width: 0.5, height: 1 });
+    expect(styledWords(document).map((w) => [w.word, w.y])).toEqual([['ab', 0.08], ['cd', 0.08], ['ef', 0.18]]);
   });
 });

@@ -4,7 +4,7 @@
   "name": "mixbook-mcp",
   "display_name": "Mixbook",
   "version": "0.1.0",
-  "description": "Make Mixbook photo books and fill the cart on your own account. It never checks out",
+  "description": "Make Mixbook photo books, calendars, cards and prints and fill the cart on your own account. It never checks out",
   "author": {
     "name": "Chris Hall",
     "email": "chris.c.hall@gmail.com",
@@ -21,6 +21,8 @@
     "mixbook",
     "photo books",
     "photos",
+    "calendars",
+    "cards",
     "printing"
   ],
   "compatibility": {
@@ -105,12 +107,12 @@
       "description": "Check that the sign-in works"
     },
     {
-      "name": "mixbook_list_books",
-      "description": "List the photo books Mixbook sells: size, cover, paper, page limits and price"
+      "name": "mixbook_list_products",
+      "description": "List the photo books, calendars, cards, labels and wall prints Mixbook sells, with prices"
     },
     {
       "name": "mixbook_search_themes",
-      "description": "Find photo book designs by name and category, best sellers first, with pictures of the covers"
+      "description": "Find designs for a product by name and category, best sellers first, with pictures of the covers"
     },
     {
       "name": "mixbook_list_photos",
@@ -137,8 +139,12 @@
       "description": "Show a project: its front cover, and the texts and photo slots of every page"
     },
     {
-      "name": "mixbook_create_book",
-      "description": "Start a photo book from a product and a design, with your photos laid out in it"
+      "name": "mixbook_show_pages",
+      "description": "Show pictures of any pages of a project"
+    },
+    {
+      "name": "mixbook_create_project",
+      "description": "Start a book, calendar, card, label or wall print from a product and a design, with your photos in it"
     },
     {
       "name": "mixbook_add_photos",
@@ -147,6 +153,10 @@
     {
       "name": "mixbook_autofill",
       "description": "Have Mixbook lay out the photos of a book that has none on its pages yet (confirm-gated)"
+    },
+    {
+      "name": "mixbook_place_photos",
+      "description": "Put the photos that are on no page yet into the empty slots, or on new pages of a book"
     },
     {
       "name": "mixbook_set_text",
@@ -174,7 +184,7 @@
     },
     {
       "name": "mixbook_add_to_cart",
-      "description": "Put a book in the cart or change its quantity, and show the total (confirm-gated; never orders)"
+      "description": "Put a project in the cart or change its quantity, and show the total (confirm-gated; never orders)"
     },
     {
       "name": "mixbook_remove_from_cart",
