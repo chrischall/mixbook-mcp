@@ -342,7 +342,7 @@ describe('placing photos', () => {
       ...Array.from({ length: 17 }, (_, i) => page(i + 4, [])),
     ];
     fake.projects.set(11, makeProject({ photos, pages }));
-    expect(await run('mixbook_place_photos', { project_id: 11, add_pages: true })).toEqual({
+    expect(await confirmed('mixbook_place_photos', { project_id: 11, add_pages: true })).toEqual({
       project_id: '11', placed_now: 5, pages_added: 4, pages_above_included: 4, extra_pages_usd: 7.16, pages: 24, photo_slots: 9, photos_placed: 9,
     });
     // Page 21 is a right page with one photo, 22 a left page with two, and so on until the photos run out.
@@ -351,6 +351,23 @@ describe('placing photos', () => {
     expect(project.pages.at(-1)).toMatchObject({ position: 24, background: { background: { id: 70 } }, creator: { id: 1 } });
     expect(project.pages.at(-1)).not.toHaveProperty('id');
     expect(project.pages.at(-1).content_items[0]).not.toHaveProperty('id');
+  });
+
+  it('asks before it adds pages that cost extra, and changes nothing until then', async () => {
+    const photos = [1, 2].map((id) => ({ id, ...wide }));
+    const book = (inside: number) => makeProject({ photos, pages: [page(1, [photoItem(1, 1)]), ...Array.from({ length: inside - 1 }, (_, i) => page(i + 2, []))] });
+    fake.projects.set(11, book(20));
+    const args = { project_id: 11, photo_ids: [2, 22, 22], add_pages: true };
+    expect(JSON.stringify(await confirmPreview(h, 'mixbook_place_photos', args))).toMatch(/Add 2 pages to \\"Summer\\" for photos that have no slot, which adds \$3\.58 to the price of each copy/);
+    expect(fake.to('add_photos')).toEqual([]);
+    expect(fake.projects.get(11)!.pages).toHaveLength(20);
+    expect(await confirmed('mixbook_place_photos', args)).toMatchObject({ placed_now: 2, pages_added: 2, extra_pages_usd: 3.58 });
+    // Only the pages above the included number are in the price.
+    fake.projects.set(11, book(19));
+    expect(JSON.stringify(await confirmPreview(h, 'mixbook_place_photos', { project_id: 11, add_pages: true }))).toMatch(/adds \$1\.79 /);
+    // A book that is above it already: the preview gives the increase, not the sum.
+    fake.projects.set(11, book(30));
+    expect(JSON.stringify(await confirmPreview(h, 'mixbook_place_photos', { project_id: 11, add_pages: true }))).toMatch(/adds \$3\.58 /);
   });
 
   it('uses a page of the other side when it has to, and stops at the most pages the book can have', async () => {

@@ -53,7 +53,7 @@ Everything is optional.
 | `mixbook_create_project` | Start a book, calendar, card, label or wall print from a product and a design, with your photos in it. |
 | `mixbook_add_photos` | Add photos to a project, without placing them. |
 | `mixbook_autofill` | Have Mixbook lay out the photos of a book that has none on its pages yet (confirm-gated). |
-| `mixbook_place_photos` | Put the photos that are on no page yet into the empty slots, or on new pages of a book. |
+| `mixbook_place_photos` | Put the photos that are on no page yet into the empty slots, or on new pages of a book (confirm-gated when those cost extra). |
 | `mixbook_set_text` | Change one text in a project, such as the title on the cover. |
 | `mixbook_set_photo` | Put a photo in one slot, centered and cropped to fill it. |
 | `mixbook_rename_project` | Rename a project. |
