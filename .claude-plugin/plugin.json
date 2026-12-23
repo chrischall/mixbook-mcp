@@ -1,7 +1,7 @@
 {
   "name": "mixbook",
   "displayName": "Mixbook",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Mixbook for Claude — make photo books, calendars, cards and prints and fill the cart on your own account (never checkout) via MCP",
   "author": {
     "name": "Chris Hall"

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/chrischall/mixbook-mcp/compare/v0.5.0...v0.5.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#19](https://github.com/chrischall/mixbook-mcp/issues/19)) ([5e8569e](https://github.com/chrischall/mixbook-mcp/commit/5e8569eb4de7316c34b99f9cf26676054fac7786))
+* **deps:** bump the production-dependencies group with 3 updates ([#18](https://github.com/chrischall/mixbook-mcp/issues/18)) ([5af428a](https://github.com/chrischall/mixbook-mcp/commit/5af428a554c20a9788f488272ba7d1fee955b7b4))
+
 ## [0.5.0](https://github.com/chrischall/mixbook-mcp/compare/v0.4.0...v0.5.0) (2026-12-16)
 
 
