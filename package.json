@@ -34,7 +34,7 @@
     "typecheck": "tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@chrischall/mcp-utils": "^3.14.0",
+    "@chrischall/mcp-utils": "^3.17.1",
     "@fetchproxy/bootstrap": "^3.9.0",
     "@modelcontextprotocol/server": "^2.3.0",
     "@resvg/resvg-wasm": "^2.6.2",
